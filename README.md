@@ -1,27 +1,49 @@
-# MacOSBarPlugin
+<img src="Design/luckybar-app-icon-1024.png" width="112" alt="LuckyBar icon">
+
+# LuckyBar
 
 One menu bar icon for battery (ring), Wi-Fi (center) and volume (four dots).
 Click it for memory, storage, CPU, Wi-Fi, battery and volume.
 
+## Install
+
+Needs a Mac with Apple silicon and macOS 13 or later. It has only been tested on macOS 27.
+
+1. Download `LuckyBar-<version>.zip` from the Releases page, unzip it, and move `LuckyBar.app` to Applications.
+2. Open it. This build is not notarized by Apple, so macOS blocks the first launch.
+3. Go to System Settings > Privacy & Security and click **Open Anyway** next to LuckyBar.
+
+You can also build it yourself, which avoids that warning.
+
+## Build
+
 - Build: `./build.sh` (needs only the Xcode Command Line Tools)
-- Run: `open build/MacOSBarPlugin.app`
-- Draw sample icons and the panel to PNG: `build/MacOSBarPlugin.app/Contents/MacOS/MacOSBarPlugin --preview <folder>`
+- Run: `open build/LuckyBar.app`
+- Draw sample icons and the panel to PNG: `build/LuckyBar.app/Contents/MacOS/LuckyBar --preview <folder>`
 
-The ring is green on external power (bolt = charging, plug = connected but not charging) red at 20% or below and yellow in Low Power Mode.
-On battery power the percentage replaces the bolt or plug.
-When Bluetooth headphones connect, their symbol replaces Wi-Fi in blue for about two seconds.
+## The icon
 
-Click the Wi-Fi row to list nearby networks and switch. macOS asks for Location permission to show the current name;
-rebuilding the app can make it ask again. Passwords you choose to remember are kept in your login keychain
-("MacOSBarPlugin Wi-Fi"); otherwise they are only passed to macOS.
-Black strips beside (or below) the notch show live download and upload speed; clicks pass through it.
-They hide while an app is in full screen.
-K and M mean KB/s and MB/s. Move or hide it with Customize > Network Speed.
+- **Ring:** battery level. Green on external power, yellow in Low Power Mode, red at 20% or below.
+- **Top of the ring:** a bolt while charging, a plug when connected but not charging, the percentage on battery power.
+- **Center:** Wi-Fi signal. When Bluetooth headphones connect, their symbol appears here in blue for about two seconds.
+- **Dots:** volume.
+- **Bars beside the icon:** CPU (left) and memory (right). The memory bar turns orange or red when macOS reports
+  memory pressure. Change them with Customize > Activity Bars.
 
-Choose panel sections and Open at Login under **Customize** in the panel.
+## The panel
+
+- **Wi-Fi:** click the row to list nearby networks and switch. macOS asks for Location permission to show network
+  names. Passwords you choose to remember are kept in your login keychain ("LuckyBar Wi-Fi"); otherwise they are
+  only passed to macOS.
+- **Volume:** the arrow lists sound outputs to switch between.
+- **Customize:** choose panel sections and Open at Login.
+
+## Network speed
+
+Black strips beside or below the notch show live download and upload speed. K and M mean KB/s and MB/s. Clicks pass
+through them, and they hide while an app is in full screen. Move or hide them with Customize > Network Speed.
+
+## Credits
 
 Icon style inspired by [Status Trio](https://github.com/lingyired/status-trio); no code is shared.
-The arrow on the volume row lists sound outputs to switch between.
-
-The two bars beside the icon show CPU (left) and memory (right). They rise and fall with the live load.
-The memory bar turns orange or red when macOS reports memory pressure. Change them with Customize > Activity Bars.
+Logo files are in `Design/`; rebuild them with `python3 Design/build_logo.py` (needs Google Chrome).

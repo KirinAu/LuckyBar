@@ -25,7 +25,7 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published var message: String?
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
 
-    private let log = Logger(subsystem: "local.macosbarplugin", category: "wifi")
+    private let log = Logger(subsystem: "local.luckybar", category: "wifi")
     private let queue = DispatchQueue(label: "wifi-switcher", qos: .userInitiated)
     private let location = CLLocationManager()
     private var found: [String: CWNetwork] = [:] // only touched on `queue`

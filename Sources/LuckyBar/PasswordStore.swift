@@ -3,7 +3,7 @@ import Security
 
 /// Wi-Fi passwords the user chose to remember, kept in their login keychain.
 enum PasswordStore {
-    private static let service = "MacOSBarPlugin Wi-Fi"
+    private static let service = "LuckyBar Wi-Fi"
 
     private static func query(_ ssid: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: ssid]

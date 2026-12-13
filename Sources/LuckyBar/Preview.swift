@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// `MacOSBarPlugin --preview <folder>` draws sample icon states and the live panel to PNG files.
+/// `LuckyBar --preview <folder>` draws sample icon states and the live panel to PNG files.
 enum Preview {
     static func write(to folder: URL) {
         let monitor = SystemMonitor()

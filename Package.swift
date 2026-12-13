@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacOSBarPlugin",
+    name: "LuckyBar",
     platforms: [.macOS(.v13)],
-    targets: [.executableTarget(name: "MacOSBarPlugin")]
+    targets: [.executableTarget(name: "LuckyBar")]
 )

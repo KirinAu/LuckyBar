@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.autosaveName = "MacOSBarPlugin"
+        statusItem.autosaveName = "LuckyBar"
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel)
         if let button = statusItem.button {
