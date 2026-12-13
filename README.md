@@ -47,3 +47,7 @@ through them, and they hide while an app is in full screen. Move or hide them wi
 
 Icon style inspired by [Status Trio](https://github.com/lingyired/status-trio); no code is shared.
 Logo files are in `Design/`; rebuild them with `python3 Design/build_logo.py` (needs Google Chrome).
+
+## License
+
+[MIT](LICENSE)
