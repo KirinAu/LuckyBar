@@ -1,0 +1,123 @@
+import AppKit
+import Combine
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let monitor = SystemMonitor()
+    private let switcher = WiFiSwitcher()
+    private let bluetooth = BluetoothAudio()
+    private var flashTimer: Timer?
+    private var flash: DeviceFlash?
+    private let popover = NSPopover()
+    private var island: Island?
+    private var statusItem: NSStatusItem!
+    private var clickMonitor: Any?
+    private var subscription: AnyCancellable?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.autosaveName = "MacOSBarPlugin"
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePanel)
+
+        let host = NSHostingController(rootView: PanelView(monitor: monitor, switcher: switcher))
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        popover.behavior = .transient
+        popover.delegate = self
+
+        island = Island()
+
+        subscription = monitor.$snapshot.sink { [weak self] snapshot in
+            self?.drawIcon(snapshot)
+        }
+        statusItem.button?.setAccessibilityLabel("Battery, Wi-Fi and volume")
+        bluetooth.onConnect = { [weak self] symbol in self?.showConnected(symbol) }
+    }
+
+    private func drawIcon(_ snapshot: Snapshot) {
+        statusItem.button?.image = StatusIcon.image(for: snapshot, flash: flash)
+    }
+
+    /// Springs the device symbol in with a small bounce, holds it, then eases back to Wi-Fi.
+    private func showConnected(_ symbol: String) {
+        let settle = 0.8, leave = 2.1, end = 2.5
+        let start = ProcessInfo.processInfo.systemUptime
+        flashTimer?.invalidate()
+        var isResting = false
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            let t = ProcessInfo.processInfo.systemUptime - start
+            if t >= end {
+                timer.invalidate()
+                self.flash = nil
+            } else if t >= leave {
+                let p = (t - leave) / (end - leave)
+                let eased = p * p * p // starts slowly, then speeds away
+                self.flash = DeviceFlash(symbol: symbol, amount: 1 - eased, scale: 1 - 0.5 * eased)
+            } else if t >= settle {
+                if isResting { return } // nothing changes during the hold
+                isResting = true
+                self.flash = DeviceFlash(symbol: symbol, amount: 1)
+            } else {
+                let spring = 1 - exp(-8 * t) * cos(13 * t)
+                self.flash = DeviceFlash(symbol: symbol, amount: 1 - pow(1 - min(t / 0.25, 1), 3),
+                                         scale: 0.3 + 0.7 * spring)
+            }
+            self.drawIcon(self.monitor.snapshot)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        flashTimer = timer
+    }
+
+    /// Opening the app again shows the panel, which helps when the notch hides the icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !popover.isShown { statusItem.button?.performClick(nil) }
+        return false
+    }
+
+    @objc private func togglePanel() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            monitor.refresh()
+            if switcher.isExpanded { switcher.scan() }
+            NSApp.activate(ignoringOtherApps: true)
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+            watchForOutsideClicks()
+        }
+    }
+
+    /// `.transient` alone misses clicks in other apps when macOS doesn't make this app active.
+    private func watchForOutsideClicks() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+            [weak self] _ in
+            guard let self else { return }
+            // A click on our own icon is handled by togglePanel; closing here too would reopen it.
+            if let icon = self.statusItem.button?.window?.frame, icon.contains(NSEvent.mouseLocation) { return }
+            self.popover.close()
+        }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        if popover.isShown { popover.close() }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
+    }
+}
+
+let app = NSApplication.shared
+if let i = CommandLine.arguments.firstIndex(of: "--preview"), i + 1 < CommandLine.arguments.count {
+    Preview.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+} else {
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

@@ -1,0 +1,85 @@
+import AppKit
+import SwiftUI
+
+/// `MacOSBarPlugin --preview <folder>` draws sample icon states and the live panel to PNG files.
+enum Preview {
+    static func write(to folder: URL) {
+        let monitor = SystemMonitor()
+        RunLoop.main.run(until: Date().addingTimeInterval(2.6)) // CPU load needs two samples
+        print(monitor.snapshot)
+
+        func sample(_ level: Double, charging: Bool = false, _ wifi: WiFi, _ volume: Double) -> Snapshot {
+            Snapshot(battery: Battery(level: level, isCharging: charging, isPluggedIn: charging),
+                     wifi: wifi, volume: volume)
+        }
+        let states = [monitor.snapshot,
+                      sample(1, .connected(bars: 3, rssi: -50), 1),
+                      sample(0.6, .connected(bars: 2, rssi: -70), 0.5),
+                      sample(0.75, charging: true, .connected(bars: 3, rssi: -50), 0.75),
+                      Snapshot(battery: Battery(level: 0.8, isCharging: false, isPluggedIn: true),
+                               wifi: .connected(bars: 3, rssi: -50), volume: 0.75),
+                      sample(0.15, .connected(bars: 1, rssi: -80), 0.3),
+                      Snapshot(battery: Battery(level: 0.55, isCharging: false, isPluggedIn: false, isLowPowerMode: true),
+                               wifi: .connected(bars: 3, rssi: -50), volume: 0.75),
+                      sample(0.8, .off, 0)]
+        save(HStack(spacing: 24) {
+            ForEach(states.indices, id: \.self) { i in
+                VStack(spacing: 12) {
+                    Image(nsImage: StatusIcon.image(for: states[i])).resizable().frame(width: 100, height: 100)
+                    Image(nsImage: StatusIcon.image(for: states[i]))
+                }
+            }
+        }.padding(24), to: folder.appendingPathComponent("icons.png"))
+        let flashes = [DeviceFlash(symbol: "airpods", amount: 1), DeviceFlash(symbol: "airpodspro", amount: 1),
+                       DeviceFlash(symbol: "airpodsmax", amount: 1), DeviceFlash(symbol: "headphones", amount: 1),
+                       DeviceFlash(symbol: "airpodspro", amount: 0.5)]
+        save(HStack(spacing: 24) {
+            ForEach(flashes.indices, id: \.self) { i in
+                VStack(spacing: 12) {
+                    let image = StatusIcon.image(for: sample(0.75, charging: i < 2, .connected(bars: 3, rssi: -50), 0.75),
+                                                 flash: flashes[i])
+                    Image(nsImage: image).resizable().frame(width: 100, height: 100)
+                    Image(nsImage: image)
+                }
+            }
+        }.padding(24), to: folder.appendingPathComponent("flash.png"))
+        let speed = NetworkSpeed()
+        speed.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(4.2))
+        print("down", IslandView.format(speed.down), "up", IslandView.format(speed.up))
+        save(VStack(spacing: 12) {
+            IslandView(speed: speed, position: .sides, notchHeight: 32).frame(width: 267, height: 32)
+            IslandView(speed: speed, position: .below, notchHeight: 32).frame(width: 179, height: 54)
+        }.padding(12),
+             to: folder.appendingPathComponent("island.png"))
+        speed.stop()
+        let switcher = WiFiSwitcher()
+        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
+        // Re-selecting the current output proves the call works without changing the sound.
+        print("outputs", monitor.snapshot.outputs.map { "\($0.name) [\($0.symbol)]" },
+              "reselect current:", AudioVolume().select(monitor.snapshot.currentOutput))
+        let wasExpanded = UserDefaults.standard.bool(forKey: "expandOutputs")
+        UserDefaults.standard.set(true, forKey: "expandOutputs")
+        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
+        UserDefaults.standard.set(wasExpanded, forKey: "expandOutputs")
+        switcher.isExpanded = true
+        switcher.networks = [
+            WiFiNetwork(ssid: "Home", rssi: -48, isSaved: true, hasPassword: true, isOpen: false, isEnterprise: false),
+            WiFiNetwork(ssid: "Cafe", rssi: -70, isSaved: false, isOpen: true, isEnterprise: false),
+            WiFiNetwork(ssid: "Neighbor", rssi: -82, isSaved: false, isOpen: false, isEnterprise: false)]
+        switcher.passwordPrompt = "Neighbor"
+        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("wifi.png"))
+    }
+
+    private static func save<V: View>(_ view: V, to url: URL) {
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}
