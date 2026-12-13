@@ -21,12 +21,14 @@ enum StatusIcon {
     }
     private static let dim: CGFloat = 0.28
 
-    static func image(for s: Snapshot, flash: DeviceFlash? = nil) -> NSImage {
+    static func image(for s: Snapshot, flash: DeviceFlash? = nil, reservedWidth: CGFloat = 0) -> NSImage {
         let tint = ringTint(s.battery)
-        let image = NSImage(size: NSSize(width: displaySize, height: displaySize), flipped: false) { _ in
+        let isTinted = tint != nil || flash != nil
+        let size = NSSize(width: displaySize + reservedWidth, height: displaySize)
+        let image = NSImage(size: size, flipped: false) { _ in
             NSGraphicsContext.current?.cgContext.scaleBy(x: displaySize / side, y: displaySize / side)
             // A template image only needs alpha; with a tint, labelColor follows the menu bar's appearance.
-            let ink: NSColor = tint == nil && flash == nil ? .black : .labelColor
+            let ink: NSColor = isTinted ? .labelColor : .black
             drawBattery(s.battery, ink: ink, tint: tint ?? ink)
             drawPower(s.battery, ink: ink)
             if let flash, let context = NSGraphicsContext.current?.cgContext {
@@ -44,7 +46,7 @@ enum StatusIcon {
             drawVolume(s.isMuted ? 0 : s.volume ?? 0, ink: dots)
             return true
         }
-        image.isTemplate = tint == nil && flash == nil
+        image.isTemplate = !isTinted
         return image
     }
 

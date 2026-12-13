@@ -12,6 +12,7 @@ struct PanelView: View {
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
+    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
     @AppStorage("expandOutputs") private var expandOutputs = false
 
     private var s: Snapshot { monitor.snapshot }
@@ -108,6 +109,12 @@ struct PanelView: View {
                 Toggle("CPU", isOn: $showCPU)
                 Toggle("Wi-Fi, Battery, Volume", isOn: $showStatus)
                 Divider()
+                Picker("Activity Bars", selection: $meterStyle) {
+                    Text("CPU and Memory").tag(MeterStyle.both)
+                    Text("CPU Only").tag(MeterStyle.cpu)
+                    Text("Memory Only").tag(MeterStyle.memory)
+                    Text("Off").tag(MeterStyle.off)
+                }
                 Picker("Network Speed", selection: $islandPosition) {
                     Text("Beside the Notch").tag(IslandPosition.sides)
                     Text("Below the Notch").tag(IslandPosition.below)

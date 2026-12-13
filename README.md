@@ -15,9 +15,13 @@ Click the Wi-Fi row to list nearby networks and switch. macOS asks for Location 
 rebuilding the app can make it ask again. Passwords you choose to remember are kept in your login keychain
 ("MacOSBarPlugin Wi-Fi"); otherwise they are only passed to macOS.
 Black strips beside (or below) the notch show live download and upload speed; clicks pass through it.
+They hide while an app is in full screen.
 K and M mean KB/s and MB/s. Move or hide it with Customize > Network Speed.
 
 Choose panel sections and Open at Login under **Customize** in the panel.
 
 Icon style inspired by [Status Trio](https://github.com/lingyired/status-trio); no code is shared.
 The arrow on the volume row lists sound outputs to switch between.
+
+The two bars beside the icon show CPU (left) and memory (right). They rise and fall with the live load.
+The memory bar turns orange or red when macOS reports memory pressure. Change them with Customize > Activity Bars.

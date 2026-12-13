@@ -5,6 +5,8 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let monitor = SystemMonitor()
     private let switcher = WiFiSwitcher()
+    private let meter = ActivityMeterView()
+    private var settingsObserver: NSObjectProtocol?
     private let bluetooth = BluetoothAudio()
     private var flashTimer: Timer?
     private var flash: DeviceFlash?
@@ -19,6 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.autosaveName = "MacOSBarPlugin"
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel)
+        if let button = statusItem.button {
+            meter.frame = button.bounds
+            meter.autoresizingMask = [.width, .height]
+            button.addSubview(meter)
+        }
 
         let host = NSHostingController(rootView: PanelView(monitor: monitor, switcher: switcher))
         host.sizingOptions = .preferredContentSize
@@ -29,14 +36,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         island = Island()
 
         subscription = monitor.$snapshot.sink { [weak self] snapshot in
-            self?.drawIcon(snapshot)
+            guard let self else { return }
+            self.drawIcon(snapshot)
+            self.statusItem.button?.toolTip = "CPU \(Int((snapshot.cpu * 100).rounded()))% · "
+                + "Memory \(Int((snapshot.memory.fraction * 100).rounded()))%"
+        }
+        meter.startLiveUpdates()
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.drawIcon(self.monitor.snapshot)
         }
         statusItem.button?.setAccessibilityLabel("Battery, Wi-Fi and volume")
         bluetooth.onConnect = { [weak self] symbol in self?.showConnected(symbol) }
     }
 
     private func drawIcon(_ snapshot: Snapshot) {
-        statusItem.button?.image = StatusIcon.image(for: snapshot, flash: flash)
+        let style = MeterStyle.current
+        statusItem.button?.image = StatusIcon.image(for: snapshot, flash: flash,
+                                                    reservedWidth: ActivityMeterView.width(for: style))
+        meter.setStyle(style)
     }
 
     /// Springs the device symbol in with a small bounce, holds it, then eases back to Wi-Fi.

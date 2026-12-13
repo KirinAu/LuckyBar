@@ -22,13 +22,35 @@ final class Island {
                 [weak self] _ in self?.update()
             })
         }
+        // Entering or leaving full screen switches Spaces. Check again once the animation has ended.
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.update()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self?.update() }
+        })
         update()
+    }
+
+    /// True while a full-screen app covers the display. Full-screen Spaces have no desktop layer,
+    /// while ordinary Spaces keep it even behind maximized windows.
+    private static func isFullScreen(_ screen: NSScreen) -> Bool {
+        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]]
+        else { return false }
+        let display = CGDisplayBounds(id)
+        let icons = Int(CGWindowLevelForKey(.desktopIconWindow))
+        return !windows.contains { window in
+            guard let layer = window[kCGWindowLayer] as? Int, layer == icons || layer == icons + 1,
+                  let dictionary = window[kCGWindowBounds] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dictionary) else { return false }
+            return display.contains(CGPoint(x: bounds.midX, y: bounds.midY))
+        }
     }
 
     private func update() {
         let stored = UserDefaults.standard.string(forKey: Self.positionKey) ?? ""
         var position = IslandPosition(rawValue: stored) ?? .sides
-        guard position != .off, let screen = Self.screen else {
+        guard position != .off, let screen = Self.screen, !Self.isFullScreen(screen) else {
             speed.stop()
             panel?.orderOut(nil)
             panel = nil

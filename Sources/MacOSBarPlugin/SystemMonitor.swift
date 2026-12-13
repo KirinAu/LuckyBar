@@ -34,6 +34,7 @@ struct Snapshot: Equatable {
     var currentOutput: UInt32 = 0
     var memory = Usage(used: 0, total: 0)
     var storage = Usage(used: 0, total: 0)
+    var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
 }
 
@@ -43,7 +44,7 @@ final class SystemMonitor: ObservableObject {
 
     private let audio = AudioVolume()
     private var timer: Timer?
-    private var lastTicks: (busy: UInt64, total: UInt64)?
+    private let cpuLoad = CPULoad()
 
     init() {
         audio.onChange = { [weak self] in self?.refreshVolume() }
@@ -64,8 +65,9 @@ final class SystemMonitor: ObservableObject {
         next.outputs = AudioOutput.all()
         next.currentOutput = audio.currentDevice
         next.memory = Self.readMemory() ?? next.memory
+        next.memoryPressure = Self.readMemoryPressure()
         next.storage = Self.readStorage() ?? next.storage
-        next.cpu = readCPU() ?? next.cpu
+        next.cpu = cpuLoad.read() ?? next.cpu
         if next != snapshot { snapshot = next }
     }
 
@@ -122,7 +124,7 @@ final class SystemMonitor: ObservableObject {
     }
 
     /// App + wired + compressed, the same parts Activity Monitor adds up for "Memory Used".
-    private static func readMemory() -> Usage? {
+    static func readMemory() -> Usage? {
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
         let host = mach_host_self()
@@ -138,6 +140,12 @@ final class SystemMonitor: ObservableObject {
         return Usage(used: pages * Double(getpagesize()), total: Double(ProcessInfo.processInfo.physicalMemory))
     }
 
+    static func readMemoryPressure() -> Int {
+        var level: Int32 = 1
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 ? Int(level) : 1
+    }
+
     /// Counts purgeable space as available, like Finder does.
     private static func readStorage() -> Usage? {
         let url = URL(fileURLWithPath: NSHomeDirectory())
@@ -147,9 +155,14 @@ final class SystemMonitor: ObservableObject {
               let free = v.volumeAvailableCapacityForImportantUsage else { return nil }
         return Usage(used: Double(total) - Double(free), total: Double(total))
     }
+}
+
+/// Each reader keeps its own previous sample, so separate users do not disturb each other.
+final class CPULoad {
+    private var lastTicks: (busy: UInt64, total: UInt64)?
 
     /// Load across all cores since the previous call; nil on the first one.
-    private func readCPU() -> Double? {
+    func read() -> Double? {
         var load = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
         let host = mach_host_self()
