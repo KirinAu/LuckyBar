@@ -41,9 +41,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         meter.startLiveUpdates()
         settingsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            self.drawIcon(self.monitor.snapshot)
-            self.describeIcon(self.monitor.snapshot)
+            // Deferred because this can arrive in the middle of a layout; see Island.
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.drawIcon(self.monitor.snapshot)
+                self.describeIcon(self.monitor.snapshot)
+            }
         }
         bluetooth.onConnect = { [weak self] symbol in self?.showConnected(symbol) }
         playLaunchAnimation()

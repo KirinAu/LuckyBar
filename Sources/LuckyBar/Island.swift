@@ -13,13 +13,18 @@ final class Island {
     private let speed = NetworkSpeed()
     private var panel: NSPanel?
     private var shownPosition: IslandPosition?
+    /// As requested; the window itself rounds to whole points, so its own frame may differ.
+    private var shownFrame: NSRect?
     private var observers: [NSObjectProtocol] = []
 
     init() {
         UserDefaults.standard.register(defaults: [Self.positionKey: IslandPosition.sides.rawValue])
         for name in [UserDefaults.didChangeNotification, NSApplication.didChangeScreenParametersNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
-                [weak self] _ in self?.update()
+                [weak self] _ in
+                // Never update right here: AppKit itself changes defaults in the middle of laying out text,
+                // and starting another layout inside that one crashes.
+                DispatchQueue.main.async { self?.update() }
             })
         }
         // Entering or leaving full screen switches Spaces. Check again once the animation has ended.
@@ -55,14 +60,16 @@ final class Island {
             panel?.orderOut(nil)
             panel = nil
             shownPosition = nil
+            shownFrame = nil
             return
         }
         speed.start()
         let notch = Self.barHeight(of: screen)
         if notch == 0 { position = .below } // there are no sides without a notch
         let frame = Self.frame(on: screen, position: position)
-        if let panel, panel.frame == frame, shownPosition == position { return }
+        if panel != nil, shownFrame == frame, shownPosition == position { return }
         shownPosition = position
+        shownFrame = frame
         let panel = self.panel ?? Self.makePanel()
         panel.contentView = NSHostingView(rootView: IslandView(speed: speed, position: position, notchHeight: notch))
         panel.setFrame(frame, display: true)
