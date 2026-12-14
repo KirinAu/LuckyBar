@@ -26,7 +26,26 @@ enum StatusIcon {
         return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
     }
     private static let dim: CGFloat = 0.28
-    private static let volumeColors: [NSColor] = [.systemGreen, .systemYellow, .systemOrange, .systemRed]
+
+    /// Appearance-tuned high-contrast volume palette (green -> yellow -> orange -> red).
+    /// Light mode uses deeper, richer tones so yellow and green stand out cleanly on bright menu bars.
+    private static func volumeColor(at index: Int) -> NSColor {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if isDark {
+            switch index {
+            case 0: return NSColor(srgbRed: 0.19, green: 0.84, blue: 0.35, alpha: 1) // vivid green
+            case 1: return NSColor(srgbRed: 1.00, green: 0.84, blue: 0.04, alpha: 1) // bright yellow
+            case 2: return NSColor(srgbRed: 1.00, green: 0.58, blue: 0.00, alpha: 1) // bright orange
+            default: return NSColor(srgbRed: 1.00, green: 0.27, blue: 0.23, alpha: 1) // bright red
+            }
+        }
+        switch index {
+        case 0: return NSColor(srgbRed: 0.07, green: 0.68, blue: 0.24, alpha: 1) // rich emerald
+        case 1: return NSColor(srgbRed: 0.93, green: 0.71, blue: 0.00, alpha: 1) // vivid golden yellow
+        case 2: return NSColor(srgbRed: 0.96, green: 0.40, blue: 0.00, alpha: 1) // punchy orange
+        default: return NSColor(srgbRed: 0.89, green: 0.15, blue: 0.16, alpha: 1) // rich crimson
+        }
+    }
 
     static func powerWidth(for s: Snapshot, showPower: Bool) -> CGFloat {
         guard showPower, let power = s.power else { return 0 }
@@ -197,19 +216,64 @@ enum StatusIcon {
     }
 
     private static func drawVolume(_ level: Double, ink: NSColor, flash: DeviceFlash?, launch: LaunchAnimation?) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let arcRadius: CGFloat = 8.55
+        let arcWidth: CGFloat = 2.6
+        // Outer round caps extend ~8.7° beyond 232°..308°, giving a 223.3°..316.7° visual span.
+        let coreStart: CGFloat = 232, coreEnd: CGFloat = 308
+        let visualStart: CGFloat = 223.3, visualEnd: CGFloat = 316.7
+        let gap: CGFloat = 3.2
+        let segmentSpan = (visualEnd - visualStart - gap * 3) / 4
+
+        let outerArc = CGMutablePath()
+        outerArc.addArc(center: center, radius: arcRadius,
+                        startAngle: coreStart * .pi / 180, endAngle: coreEnd * .pi / 180, clockwise: false)
+        let clipPath = outerArc.copy(strokingWithWidth: arcWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)
+
+        context.saveGState()
+        context.addPath(clipPath)
+        context.clip()
+
+        let trackColor = flash.flatMap { ink.withAlphaComponent(dim).blended(withFraction: $0.amount, of: .systemBlue) }
+            ?? ink.withAlphaComponent(dim)
+
         for i in 0..<4 {
-            let angle = (237 + CGFloat(i) * 22) * .pi / 180
-            let p = NSPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
-            // Each dot is a quarter of the range (green -> yellow -> orange -> red) and fades in as the level crosses it.
+            let launchScale = min(max(launch?.volume(i) ?? 1, 0), 1)
+            guard launchScale > 0 else { continue }
+            let segStart = visualStart + CGFloat(i) * (segmentSpan + gap)
+            let segEnd = segStart + segmentSpan
+            let mid = (segStart + segEnd) / 2
+            let half = (segmentSpan / 2) * launchScale
+
+            // Dim track for this segment.
+            strokeArcSegment(in: context, radius: arcRadius, width: arcWidth + 0.8,
+                             startDeg: mid - half, endDeg: mid + half, color: trackColor)
+
+            // Solid proportional fill clipped cleanly to this segment's angular range.
             let fill = min(max(level * 4 - Double(i), 0), 1)
-            let base: NSColor = fill <= 0
-                ? ink.withAlphaComponent(dim)
-                : volumeColors[i].withAlphaComponent(0.35 + 0.65 * CGFloat(fill))
-            let finalColor = flash.flatMap { base.blended(withFraction: $0.amount, of: .systemBlue) } ?? base
-            finalColor.setFill()
-            let r = 1.1 * (launch?.volume(i) ?? 1)
-            NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
+            if fill > 0 {
+                let activeEnd = (mid - half) + (2 * half) * CGFloat(fill)
+                let baseColor = volumeColor(at: i)
+                let color = flash.flatMap { baseColor.blended(withFraction: $0.amount, of: .systemBlue) } ?? baseColor
+                strokeArcSegment(in: context, radius: arcRadius, width: arcWidth + 0.8,
+                                 startDeg: mid - half, endDeg: activeEnd, color: color)
+            }
         }
+
+        context.restoreGState()
+    }
+
+    private static func strokeArcSegment(in context: CGContext, radius: CGFloat, width: CGFloat,
+                                         startDeg: CGFloat, endDeg: CGFloat, color: NSColor) {
+        guard endDeg > startDeg else { return }
+        let path = CGMutablePath()
+        path.addArc(center: center, radius: radius,
+                    startAngle: startDeg * .pi / 180, endAngle: endDeg * .pi / 180, clockwise: false)
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(width)
+        context.setLineCap(.butt)
+        context.addPath(path)
+        context.strokePath()
     }
 
     private static func grow(around point: NSPoint, by scale: CGFloat) {

@@ -122,7 +122,7 @@ enum Preview {
     }
 
     private static func saveVolumeDots(to url: URL) {
-        let levels = [0.0, 0.25, 0.5, 0.75, 1.0]
+        let levels = [0.0, 0.25, 0.37, 0.5, 0.75, 1.0]
         let cell = NSSize(width: 40, height: 40), scale: CGFloat = 4
         let rows = 2
         guard let context = CGContext(data: nil, width: Int(cell.width * scale) * levels.count,
