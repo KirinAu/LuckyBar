@@ -26,6 +26,7 @@ enum StatusIcon {
         return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
     }
     private static let dim: CGFloat = 0.28
+    private static let volumeColors: [NSColor] = [.systemGreen, .systemYellow, .systemOrange, .systemRed]
 
     static func powerWidth(for s: Snapshot, showPower: Bool) -> CGFloat {
         guard showPower, let power = s.power else { return 0 }
@@ -37,7 +38,8 @@ enum StatusIcon {
     static func image(for s: Snapshot, flash: DeviceFlash? = nil, reservedWidth: CGFloat = 0,
                       showPower: Bool = false, launch: LaunchAnimation? = nil) -> NSImage {
         let tint = ringTint(s.battery)
-        let isTinted = tint != nil || flash != nil
+        let volumeLevel = s.isMuted ? 0 : (s.volume ?? 0)
+        let isTinted = tint != nil || flash != nil || volumeLevel > 0
         let trailingWidth = powerWidth(for: s, showPower: showPower)
         let size = NSSize(width: displaySize + reservedWidth + trailingWidth, height: displaySize)
         let image = NSImage(size: size, flipped: false) { _ in
@@ -58,8 +60,7 @@ enum StatusIcon {
             } else {
                 drawWiFi(s.wifi, ink: ink, launch: launch)
             }
-            let dots = flash.flatMap { ink.blended(withFraction: $0.amount, of: .systemBlue) } ?? ink
-            drawVolume(s.isMuted ? 0 : s.volume ?? 0, ink: dots, launch: launch)
+            drawVolume(volumeLevel, ink: ink, flash: flash, launch: launch)
             NSGraphicsContext.current?.restoreGraphicsState()
 
             if trailingWidth > 0, let power = s.power {
@@ -195,13 +196,17 @@ enum StatusIcon {
                     from: .zero, operation: .sourceOver, fraction: flash.amount)
     }
 
-    private static func drawVolume(_ level: Double, ink: NSColor, launch: LaunchAnimation?) {
+    private static func drawVolume(_ level: Double, ink: NSColor, flash: DeviceFlash?, launch: LaunchAnimation?) {
         for i in 0..<4 {
             let angle = (237 + CGFloat(i) * 22) * .pi / 180
             let p = NSPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
-            // Each dot is a quarter of the range and fades in as the level crosses it.
+            // Each dot is a quarter of the range (green -> yellow -> orange -> red) and fades in as the level crosses it.
             let fill = min(max(level * 4 - Double(i), 0), 1)
-            ink.withAlphaComponent(dim + (1 - dim) * CGFloat(fill)).setFill()
+            let base: NSColor = fill <= 0
+                ? ink.withAlphaComponent(dim)
+                : volumeColors[i].withAlphaComponent(0.35 + 0.65 * CGFloat(fill))
+            let finalColor = flash.flatMap { base.blended(withFraction: $0.amount, of: .systemBlue) } ?? base
+            finalColor.setFill()
             let r = 1.1 * (launch?.volume(i) ?? 1)
             NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
         }

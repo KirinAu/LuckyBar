@@ -29,7 +29,7 @@ You can also build it yourself, which avoids that warning.
 - **Ring:** battery level. Green on external power, yellow in Low Power Mode, red at 20% or below.
 - **Top of the ring:** a bolt while charging, a plug when connected but not charging, the percentage on battery power.
 - **Center:** Wi-Fi signal. When Bluetooth headphones connect, their symbol appears here in blue for about two seconds.
-- **Dots:** volume.
+- **Dots:** volume (green, yellow, orange and red from left to right; dimmed when muted).
 - **Bars beside the icon:** CPU (left) and memory (right). The memory bar turns orange or red when macOS reports
   memory pressure. Change them with Customize > Activity Bars.
 - **Power readout (optional):** live system wattage beside the activity bars. Toggle with Customize > Power in Menu Bar.

@@ -56,6 +56,7 @@ enum Preview {
         }.padding(16), to: folder.appendingPathComponent("launch.png"))
         saveMeters(to: folder.appendingPathComponent("meters.png"))
         savePowerMeters(to: folder.appendingPathComponent("meters-power.png"))
+        saveVolumeDots(to: folder.appendingPathComponent("volume-dots.png"))
         savePowerStates(to: folder.appendingPathComponent("power.png"))
         let speed = NetworkSpeed()
         speed.start()
@@ -115,6 +116,43 @@ enum Preview {
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             root.layer?.render(in: context)
             context.translateBy(x: cell.width, y: 0)
+        }
+        guard let image = context.makeImage() else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func saveVolumeDots(to url: URL) {
+        let levels = [0.0, 0.25, 0.5, 0.75, 1.0]
+        let cell = NSSize(width: 40, height: 40), scale: CGFloat = 4
+        let rows = 2
+        guard let context = CGContext(data: nil, width: Int(cell.width * scale) * levels.count,
+                                      height: Int(cell.height * scale) * rows,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        context.scaleBy(x: scale, y: scale)
+        for (rowIndex, isDark) in [false, true].enumerated() {
+            let y = CGFloat(rows - 1 - rowIndex) * cell.height
+            context.setFillColor(CGColor(gray: isDark ? 0.16 : 0.92, alpha: 1))
+            context.fill(CGRect(x: 0, y: y, width: cell.width * CGFloat(levels.count), height: cell.height))
+            for (i, level) in levels.enumerated() {
+                let snap = Snapshot(battery: Battery(level: 0.68, isCharging: false, isPluggedIn: false),
+                                    wifi: .connected(bars: 3, rssi: -50), volume: level)
+                let icon = NSImageView(image: StatusIcon.image(for: snap))
+                icon.frame = NSRect(origin: .zero, size: cell)
+                let root = NSView(frame: icon.frame)
+                root.wantsLayer = true
+                root.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+                root.addSubview(icon)
+                let window = NSWindow(contentRect: root.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.contentView = root
+                root.layoutSubtreeIfNeeded()
+                root.displayIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                context.saveGState()
+                context.translateBy(x: CGFloat(i) * cell.width, y: y)
+                root.layer?.render(in: context)
+                context.restoreGState()
+            }
         }
         guard let image = context.makeImage() else { return }
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
