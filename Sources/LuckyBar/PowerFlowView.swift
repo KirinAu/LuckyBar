@@ -166,7 +166,7 @@ struct PowerFlowView: View {
         let compact = height < 34
         return ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.white.opacity(0.16))
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.42))
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(gradient)
             HStack(spacing: 0) {
@@ -210,10 +210,10 @@ struct PowerFlowView: View {
     private func glassTile(cornerRadius: CGFloat, tint: Color?) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color.white.opacity(0.18))
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
             if let tint {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(tint.opacity(0.07))
+                    .fill(tint.opacity(0.09))
             }
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(

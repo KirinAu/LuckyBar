@@ -177,6 +177,7 @@ private struct PanelFooterView: View {
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
     @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
     @AppStorage(StatusIcon.powerInMenuBarKey) private var showMenuBarPower = false
+    @AppStorage(GlassStyle.key) private var glassStyle = GlassStyle.regular
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -199,6 +200,13 @@ private struct PanelFooterView: View {
                     Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
                     Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
                     Text(tr("Off", "关闭")).tag(IslandPosition.off)
+                }
+                if #available(macOS 26.0, *) {
+                    Picker(tr("Glass Style", "玻璃质感"), selection: $glassStyle) {
+                        Text(tr("Liquid Glass (Default)", "标准液体玻璃")).tag(GlassStyle.regular)
+                        Text(tr("Clear Tinted", "清透液体玻璃")).tag(GlassStyle.softClear)
+                        Text(tr("Ultra Clear", "极致通透")).tag(GlassStyle.clear)
+                    }
                 }
                 // Named in both languages so it can be found from either.
                 Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {

@@ -1,7 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// Borderless floating panel backed by macOS 26/27 `NSGlassEffectView` (clear Liquid Glass)
+enum GlassStyle: String {
+    case regular, softClear, clear
+
+    static let key = "glassStyle"
+    static var current: GlassStyle {
+        GlassStyle(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .regular
+    }
+}
+
+/// Borderless floating panel backed by macOS 26/27 `NSGlassEffectView` (Liquid Glass)
 /// with automatic top-pinned resizing, click-outside dismissal, and Escape-to-close.
 final class LiquidGlassPanelController: NSObject {
     var onClose: (() -> Void)?
@@ -12,8 +21,22 @@ final class LiquidGlassPanelController: NSObject {
     private weak var anchorButton: NSStatusBarButton?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
+    private var defaultsObserver: NSObjectProtocol?
 
     var isShown: Bool { panel?.isVisible == true }
+
+    override init() {
+        super.init()
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.async { self?.applyGlassStyle() }
+        }
+    }
+
+    deinit {
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+    }
 
     func show<Content: View>(relativeTo button: NSStatusBarButton, content: Content) {
         anchorButton = button
@@ -127,13 +150,11 @@ final class LiquidGlassPanelController: NSObject {
         let cornerRadius: CGFloat = 22
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
-            glass.style = .clear
             glass.cornerRadius = cornerRadius
-            // Pure clear Liquid Glass (no milky tint) for maximum watery optical refraction.
-            glass.tintColor = nil
             if #available(macOS 27.0, *) {
                 glass.effectIsInteractive = true
             }
+            configure(glass: glass, for: GlassStyle.current)
             glass.contentView = content
             return glass
         }
@@ -146,6 +167,34 @@ final class LiquidGlassPanelController: NSObject {
         effect.layer?.masksToBounds = true
         effect.addSubview(content)
         return effect
+    }
+
+    private func applyGlassStyle() {
+        if #available(macOS 26.0, *), let glass = glassView as? NSGlassEffectView {
+            configure(glass: glass, for: GlassStyle.current)
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func configure(glass: NSGlassEffectView, for style: GlassStyle) {
+        switch style {
+        case .regular:
+            // Authentic Control Center Liquid Glass: optical edge refraction + readable blur.
+            glass.style = .regular
+            glass.tintColor = nil
+        case .softClear:
+            // Extra watery clear Liquid Glass with an adaptive translucent frost tint for readability.
+            glass.style = .clear
+            glass.tintColor = NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return isDark
+                    ? NSColor(srgbRed: 0.11, green: 0.12, blue: 0.15, alpha: 0.52)
+                    : NSColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 0.56)
+            }
+        case .clear:
+            glass.style = .clear
+            glass.tintColor = nil
+        }
     }
 
     private func installMonitors() {
