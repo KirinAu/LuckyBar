@@ -47,7 +47,8 @@
 
 ## 致谢
 
-图标风格受 [Status Trio](https://github.com/lingyired/status-trio) 启发，没有使用它的代码。
+灵感来自 iPhone Duo 的合并状态栏图标。图标设计也参考了同类开源项目
+[Status Trio](https://github.com/lingyired/status-trio)，代码为重新编写。
 Logo 文件在 `Design/` 中，可以用 `python3 Design/build_logo.py` 重新生成（需要 Google Chrome）。
 
 ## 许可证

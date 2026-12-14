@@ -48,7 +48,8 @@ through them, and they hide while an app is in full screen. Move or hide them wi
 
 ## Credits
 
-Icon style inspired by [Status Trio](https://github.com/lingyired/status-trio); no code is shared.
+Inspired by the iPhone Duo's combined status bar icon. The icon design also draws on
+[Status Trio](https://github.com/lingyired/status-trio), an open source app with the same idea; the code is written from scratch.
 Logo files are in `Design/`; rebuild them with `python3 Design/build_logo.py` (needs Google Chrome).
 
 ## License
