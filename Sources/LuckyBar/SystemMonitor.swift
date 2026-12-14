@@ -74,7 +74,8 @@ final class SystemMonitor: ObservableObject {
         let interval: TimeInterval = isPanelOpen ? 1 : 2
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = isPanelOpen ? 0.15 : 0.4
-        RunLoop.main.add(timer, forMode: .common)
+        // Use .default so live polling pauses while a native NSMenu or Slider is tracking events.
+        RunLoop.main.add(timer, forMode: .default)
         self.timer = timer
     }
 

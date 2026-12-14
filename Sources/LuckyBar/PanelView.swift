@@ -2,6 +2,27 @@ import ServiceManagement
 import SwiftUI
 
 struct PanelView: View {
+    let monitor: SystemMonitor
+    let switcher: WiFiSwitcher
+
+    @AppStorage(AppLanguage.key) private var language = AppLanguage.system
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelContentView(monitor: monitor, switcher: switcher)
+            Divider()
+            PanelFooterView()
+        }
+        .padding(16)
+        .frame(width: 310)
+        .typesetForAppLanguage()
+        .id(language) // rebuilds every text as soon as the language changes
+    }
+}
+
+/// Observes live system metrics independently from the Customize menu so periodic refreshes never
+/// rebuild an open NSMenu or collapse its submenus.
+private struct PanelContentView: View {
     @ObservedObject var monitor: SystemMonitor
     let switcher: WiFiSwitcher
 
@@ -10,14 +31,7 @@ struct PanelView: View {
     @AppStorage("showCPU") private var showCPU = true
     @AppStorage("showPower") private var showPower = true
     @AppStorage("showStatus") private var showStatus = true
-
-    @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
-
-    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
-    @AppStorage(StatusIcon.powerInMenuBarKey) private var showMenuBarPower = false
     @AppStorage("expandOutputs") private var expandOutputs = false
-
-    @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     private var s: Snapshot { monitor.snapshot }
 
@@ -41,13 +55,7 @@ struct PanelView: View {
                 if showMemory || showStorage || showCPU || (showPower && s.battery == nil && s.power != nil) { Divider() }
                 statusRows
             }
-            Divider()
-            footer
         }
-        .padding(16)
-        .frame(width: 310)
-        .typesetForAppLanguage()
-        .id(language) // rebuilds every text as soon as the language changes
     }
 
     @ViewBuilder private var statusRows: some View {
@@ -115,45 +123,6 @@ struct PanelView: View {
         .buttonStyle(.plain)
     }
 
-    private var footer: some View {
-        HStack {
-            Menu(tr("Customize", "自定")) {
-                Toggle(tr("Memory", "内存"), isOn: $showMemory)
-                Toggle(tr("Storage", "储存空间"), isOn: $showStorage)
-                Toggle("CPU", isOn: $showCPU)
-                Toggle(tr("Power", "功耗"), isOn: $showPower)
-                Toggle(tr("Wi-Fi, Battery, Volume", "Wi-Fi、电池、音量"), isOn: $showStatus)
-                Divider()
-                Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
-                    Text(tr("CPU and Memory", "CPU 和内存")).tag(MeterStyle.both)
-                    Text(tr("CPU Only", "仅 CPU")).tag(MeterStyle.cpu)
-                    Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
-                    Text(tr("Off", "关闭")).tag(MeterStyle.off)
-                }
-                Toggle(tr("Power in Menu Bar", "菜单栏显示功耗"), isOn: $showMenuBarPower)
-                Picker(tr("Network Speed", "网速"), selection: $islandPosition) {
-                    Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
-                    Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
-                    Text(tr("Off", "关闭")).tag(IslandPosition.off)
-                }
-                // Named in both languages so it can be found from either.
-                Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
-                    Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
-                    Text(verbatim: "English").tag(AppLanguage.english)
-                    Text(verbatim: "简体中文").tag(AppLanguage.chinese)
-                }
-                Divider()
-                Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
-                    get: { SMAppService.mainApp.status == .enabled }, set: setOpenAtLogin))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            Spacer()
-            Button(tr("Quit", "退出")) { NSApp.terminate(nil) }.buttonStyle(.plain)
-        }
-        .foregroundStyle(.secondary)
-    }
-
     private func standalonePowerSection(_ power: PowerSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
@@ -194,6 +163,59 @@ struct PanelView: View {
         let used = ByteCountFormatter.string(fromByteCount: Int64(u.used), countStyle: style)
         let total = ByteCountFormatter.string(fromByteCount: Int64(u.total), countStyle: style)
         return tr("\(used) of \(total) used", "已用 \(used)，共 \(total)")
+    }
+}
+
+/// Separate view with no dependency on `SystemMonitor` so live telemetry ticks never rebuild the
+/// Customize menu while it is open.
+private struct PanelFooterView: View {
+    @AppStorage("showMemory") private var showMemory = true
+    @AppStorage("showStorage") private var showStorage = true
+    @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showPower") private var showPower = true
+    @AppStorage("showStatus") private var showStatus = true
+    @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
+    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
+    @AppStorage(StatusIcon.powerInMenuBarKey) private var showMenuBarPower = false
+    @AppStorage(AppLanguage.key) private var language = AppLanguage.system
+
+    var body: some View {
+        HStack {
+            Menu(tr("Customize", "自定")) {
+                Toggle(tr("Memory", "内存"), isOn: $showMemory)
+                Toggle(tr("Storage", "储存空间"), isOn: $showStorage)
+                Toggle("CPU", isOn: $showCPU)
+                Toggle(tr("Power", "功耗"), isOn: $showPower)
+                Toggle(tr("Wi-Fi, Battery, Volume", "Wi-Fi、电池、音量"), isOn: $showStatus)
+                Divider()
+                Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
+                    Text(tr("CPU and Memory", "CPU 和内存")).tag(MeterStyle.both)
+                    Text(tr("CPU Only", "仅 CPU")).tag(MeterStyle.cpu)
+                    Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
+                    Text(tr("Off", "关闭")).tag(MeterStyle.off)
+                }
+                Toggle(tr("Power in Menu Bar", "菜单栏显示功耗"), isOn: $showMenuBarPower)
+                Picker(tr("Network Speed", "网速"), selection: $islandPosition) {
+                    Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
+                    Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
+                    Text(tr("Off", "关闭")).tag(IslandPosition.off)
+                }
+                // Named in both languages so it can be found from either.
+                Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
+                    Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
+                    Text(verbatim: "English").tag(AppLanguage.english)
+                    Text(verbatim: "简体中文").tag(AppLanguage.chinese)
+                }
+                Divider()
+                Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
+                    get: { SMAppService.mainApp.status == .enabled }, set: setOpenAtLogin))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            Spacer()
+            Button(tr("Quit", "退出")) { NSApp.terminate(nil) }.buttonStyle(.plain)
+        }
+        .foregroundStyle(.secondary)
     }
 
     private func setOpenAtLogin(_ enabled: Bool) {
