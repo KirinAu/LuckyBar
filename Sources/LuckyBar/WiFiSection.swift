@@ -21,7 +21,7 @@ struct WiFiSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Shows networks you can switch to")
+            .accessibilityHint(tr("Shows networks you can switch to", "显示可以切换的网络"))
 
             if switcher.isExpanded { details.padding(.leading, 30) }
         }
@@ -29,9 +29,9 @@ struct WiFiSection: View {
 
     private var summary: String {
         switch state {
-        case .off: return "Off"
-        case .disconnected: return "Not connected"
-        case .connected: return currentSSID ?? "Connected"
+        case .off: return tr("Off", "已关闭")
+        case .disconnected: return tr("Not connected", "未连接")
+        case .connected: return currentSSID ?? tr("Connected", "已连接")
         }
     }
 
@@ -40,19 +40,19 @@ struct WiFiSection: View {
             Toggle("Wi-Fi", isOn: Binding(get: { state != .off },
                                           set: { switcher.setPower($0, completion: refresh) }))
                 .toggleStyle(.switch).controlSize(.mini).labelsHidden()
-            Text(state == .off ? "Off" : "On").foregroundStyle(.secondary)
+            Text(state == .off ? tr("Off", "已关闭") : tr("On", "已打开")).foregroundStyle(.secondary)
             Spacer()
             if switcher.isScanning {
                 ProgressView().controlSize(.small)
             } else if state != .off {
                 Button(action: switcher.scan) { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.plain).accessibilityLabel("Scan again")
+                    .buttonStyle(.plain).accessibilityLabel(tr("Scan again", "重新扫描"))
             }
         }
         if !switcher.canReadNames, currentSSID == nil { permission }
         if state != .off {
             if switcher.networks.isEmpty {
-                Text(switcher.isScanning ? "Looking for networks…" : "No networks found")
+                Text(switcher.isScanning ? tr("Looking for networks…", "正在查找网络…") : tr("No networks found", "未找到网络"))
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 ScrollView {
@@ -65,14 +65,16 @@ struct WiFiSection: View {
         if let message = switcher.message {
             Text(message).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
-        Button("Wi-Fi Settings…") { open("x-apple.systempreferences:com.apple.wifi-settings-extension") }
+        Button(tr("Wi-Fi Settings…", "Wi-Fi 设置…")) { open("x-apple.systempreferences:com.apple.wifi-settings-extension") }
             .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private var permission: some View {
-        Text("macOS needs Location permission to show the name of your current network.")
+        Text(tr("macOS needs Location permission to show the name of your current network.",
+                "macOS 需要定位权限才能显示当前网络的名称。"))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        Button(switcher.authorization == .notDetermined ? "Allow…" : "Open Location Settings…") {
+        Button(switcher.authorization == .notDetermined ? tr("Allow…", "允许…")
+               : tr("Open Location Settings…", "打开定位设置…")) {
             if switcher.authorization == .notDetermined {
                 switcher.requestPermission()
             } else {
@@ -96,7 +98,7 @@ struct WiFiSection: View {
                 if switcher.joining == network.ssid {
                     ProgressView().controlSize(.small)
                 } else {
-                    if network.hasPassword { Text("Remembered").font(.caption).foregroundStyle(.secondary) }
+                    if network.hasPassword { Text(tr("Remembered", "已记住")).font(.caption).foregroundStyle(.secondary) }
                     if !network.isOpen { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
                     Image(systemName: "wifi", variableValue: network.rssi >= -65 ? 1 : network.rssi >= -75 ? 0.6 : 0.3)
                 }
@@ -110,12 +112,13 @@ struct WiFiSection: View {
 
     private func passwordField(_ ssid: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Password for “\(ssid)”").font(.caption)
+            Text(tr("Password for “\(ssid)”", "“\(ssid)”的密码")).font(.caption)
             HStack {
-                SecureField("Password", text: $switcher.password).textFieldStyle(.roundedBorder).onSubmit { submit(ssid) }
-                Button("Join") { submit(ssid) }.disabled(switcher.password.isEmpty || switcher.joining != nil)
+                SecureField(tr("Password", "密码"), text: $switcher.password)
+                    .textFieldStyle(.roundedBorder).onSubmit { submit(ssid) }
+                Button(tr("Join", "加入")) { submit(ssid) }.disabled(switcher.password.isEmpty || switcher.joining != nil)
             }
-            Toggle("Remember in my keychain", isOn: $switcher.rememberPassword).font(.caption)
+            Toggle(tr("Remember in my keychain", "记住到我的钥匙串"), isOn: $switcher.rememberPassword).font(.caption)
         }
     }
 

@@ -21,7 +21,8 @@ enum StatusIcon {
     }
     private static let dim: CGFloat = 0.28
 
-    static func image(for s: Snapshot, flash: DeviceFlash? = nil, reservedWidth: CGFloat = 0) -> NSImage {
+    static func image(for s: Snapshot, flash: DeviceFlash? = nil, reservedWidth: CGFloat = 0,
+                      launch: LaunchAnimation? = nil) -> NSImage {
         let tint = ringTint(s.battery)
         let isTinted = tint != nil || flash != nil
         let size = NSSize(width: displaySize + reservedWidth, height: displaySize)
@@ -29,21 +30,21 @@ enum StatusIcon {
             NSGraphicsContext.current?.cgContext.scaleBy(x: displaySize / side, y: displaySize / side)
             // A template image only needs alpha; with a tint, labelColor follows the menu bar's appearance.
             let ink: NSColor = isTinted ? .labelColor : .black
-            drawBattery(s.battery, ink: ink, tint: tint ?? ink)
-            drawPower(s.battery, ink: ink)
+            drawBattery(s.battery, ink: ink, tint: tint ?? ink, launch: launch)
+            drawPower(s.battery, ink: ink, amount: launch?.power ?? 1)
             if let flash, let context = NSGraphicsContext.current?.cgContext {
                 context.saveGState()
                 context.setAlpha(1 - flash.amount)
                 context.beginTransparencyLayer(auxiliaryInfo: nil)
-                drawWiFi(s.wifi, ink: ink)
+                drawWiFi(s.wifi, ink: ink, launch: launch)
                 context.endTransparencyLayer()
                 context.restoreGState()
                 drawDevice(flash)
             } else {
-                drawWiFi(s.wifi, ink: ink)
+                drawWiFi(s.wifi, ink: ink, launch: launch)
             }
             let dots = flash.flatMap { ink.blended(withFraction: $0.amount, of: .systemBlue) } ?? ink
-            drawVolume(s.isMuted ? 0 : s.volume ?? 0, ink: dots)
+            drawVolume(s.isMuted ? 0 : s.volume ?? 0, ink: dots, launch: launch)
             return true
         }
         image.isTemplate = !isTinted
@@ -57,7 +58,7 @@ enum StatusIcon {
         return battery.level <= 0.2 ? .systemRed : nil
     }
 
-    private static func drawBattery(_ battery: Battery?, ink: NSColor, tint: NSColor) {
+    private static func drawBattery(_ battery: Battery?, ink: NSColor, tint: NSColor, launch: LaunchAnimation?) {
         let start: CGFloat = 212, sweep: CGFloat = 244 // clockwise, open at the bottom
         func ring(_ fraction: CGFloat, _ color: NSColor) {
             guard fraction > 0 else { return }
@@ -69,14 +70,14 @@ enum StatusIcon {
             color.setStroke()
             path.stroke()
         }
-        ring(1, ink.withAlphaComponent(dim))
-        ring(CGFloat(battery?.level ?? 1), tint) // Macs without a battery show a full ring
+        ring(launch?.track ?? 1, ink.withAlphaComponent(dim))
+        ring(CGFloat(battery?.level ?? 1) * (launch?.level ?? 1), tint) // Macs without a battery show a full ring
     }
 
     /// Cuts a gap in the top of the ring: bolt = charging, plug = on power but not charging,
     /// percentage = running on battery.
-    private static func drawPower(_ battery: Battery?, ink: NSColor) {
-        guard let battery else { return }
+    private static func drawPower(_ battery: Battery?, ink: NSColor, amount: CGFloat) {
+        guard let battery, amount > 0 else { return }
         let onPower = battery.isCharging || battery.isPluggedIn
         let percent = Int((battery.level * 100).rounded())
         let font = numberFont(size: percent >= 100 ? 6.2 : 7.2)
@@ -84,7 +85,7 @@ enum StatusIcon {
             .font: font, .foregroundColor: ink, .kern: -0.2
         ])
         let width = onPower ? 5.3 : number.size().width
-        let halfGap = asin(min((width / 2 + 1) / radius, 1)) * 180 / .pi
+        let halfGap = min(amount, 1) * asin(min((width / 2 + 1) / radius, 1)) * 180 / .pi
         NSGraphicsContext.current?.saveGraphicsState()
         NSGraphicsContext.current?.compositingOperation = .clear
         let gap = NSBezierPath()
@@ -93,6 +94,9 @@ enum StatusIcon {
         gap.stroke()
         NSGraphicsContext.current?.restoreGraphicsState()
 
+        NSGraphicsContext.current?.saveGraphicsState()
+        defer { NSGraphicsContext.current?.restoreGraphicsState() }
+        grow(around: NSPoint(x: center.x, y: 17), by: amount)
         guard onPower else {
             // Center the digits on the ring's stroke, kept inside the image.
             let baseline = side - font.capHeight - 0.7
@@ -116,23 +120,28 @@ enum StatusIcon {
         }
     }
 
-    private static func drawWiFi(_ wifi: WiFi, ink: NSColor) {
+    private static func drawWiFi(_ wifi: WiFi, ink: NSColor, launch: LaunchAnimation?) {
         var bars = 0
         if case .connected(let n, _) = wifi { bars = n }
         let apex = NSPoint(x: 10, y: 6.7)
         func color(_ bar: Int) -> NSColor { bars >= bar ? ink : ink.withAlphaComponent(dim) }
 
+        let dot = 1.15 * (launch?.wifi(1) ?? 1)
         color(1).setFill()
-        NSBezierPath(ovalIn: NSRect(x: apex.x - 1.15, y: apex.y - 1.15, width: 2.3, height: 2.3)).fill()
+        NSBezierPath(ovalIn: NSRect(x: apex.x - dot, y: apex.y - dot, width: 2 * dot, height: 2 * dot)).fill()
         for (bar, r) in [(2, CGFloat(3.3)), (3, CGFloat(6.0))] {
+            let amount = launch?.wifi(bar) ?? 1
+            guard amount > 0 else { continue }
+            // Each arc pushes outward from the dot.
             let arc = NSBezierPath()
-            arc.appendArc(withCenter: apex, radius: r, startAngle: 45, endAngle: 135)
-            arc.lineWidth = 1.6
+            arc.appendArc(withCenter: apex, radius: r * (0.5 + 0.5 * amount),
+                          startAngle: 90 - 45 * min(amount, 1), endAngle: 90 + 45 * min(amount, 1))
+            arc.lineWidth = 1.6 * min(amount, 1)
             arc.lineCapStyle = .round
             color(bar).setStroke()
             arc.stroke()
         }
-        if wifi == .off {
+        if wifi == .off, launch.map({ $0.wifi(3) > 0.5 }) ?? true {
             let slash = NSBezierPath()
             slash.move(to: NSPoint(x: 6.6, y: 12.6))
             slash.line(to: NSPoint(x: 13.8, y: 5.8))
@@ -155,14 +164,21 @@ enum StatusIcon {
                     from: .zero, operation: .sourceOver, fraction: flash.amount)
     }
 
-    private static func drawVolume(_ level: Double, ink: NSColor) {
+    private static func drawVolume(_ level: Double, ink: NSColor, launch: LaunchAnimation?) {
         for i in 0..<4 {
             let angle = (237 + CGFloat(i) * 22) * .pi / 180
             let p = NSPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
             // Each dot is a quarter of the range and fades in as the level crosses it.
             let fill = min(max(level * 4 - Double(i), 0), 1)
             ink.withAlphaComponent(dim + (1 - dim) * CGFloat(fill)).setFill()
-            NSBezierPath(ovalIn: NSRect(x: p.x - 1.1, y: p.y - 1.1, width: 2.2, height: 2.2)).fill()
+            let r = 1.1 * (launch?.volume(i) ?? 1)
+            NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
         }
+    }
+
+    private static func grow(around point: NSPoint, by scale: CGFloat) {
+        guard scale != 1, let context = NSGraphicsContext.current?.cgContext else { return }
+        context.translateBy(x: point.x * (1 - scale), y: point.y * (1 - scale))
+        context.scaleBy(x: scale, y: scale)
     }
 }

@@ -1,0 +1,2 @@
+NSLocationUsageDescription = "macOS 需要此权限才能显示 Wi-Fi 网络名称。不会读取或储存你的位置。";
+NSLocationWhenInUseUsageDescription = "macOS 需要此权限才能显示 Wi-Fi 网络名称。不会读取或储存你的位置。";

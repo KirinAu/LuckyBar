@@ -43,6 +43,17 @@ enum Preview {
                 }
             }
         }.padding(24), to: folder.appendingPathComponent("flash.png"))
+        let times = [0.0, 0.1, 0.2, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 1.0, 1.2, 1.4]
+        save(VStack(spacing: 16) {
+            ForEach([states[2], states[3]].indices, id: \.self) { row in
+                HStack(spacing: 16) {
+                    ForEach(times, id: \.self) { time in
+                        Image(nsImage: StatusIcon.image(for: [states[2], states[3]][row], launch: LaunchAnimation(time: time)))
+                            .resizable().frame(width: 72, height: 72)
+                    }
+                }
+            }
+        }.padding(16), to: folder.appendingPathComponent("launch.png"))
         saveMeters(to: folder.appendingPathComponent("meters.png"))
         let speed = NetworkSpeed()
         speed.start()

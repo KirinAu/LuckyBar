@@ -45,9 +45,15 @@ final class SystemMonitor: ObservableObject {
     private let audio = AudioVolume()
     private var timer: Timer?
     private let cpuLoad = CPULoad()
+    private var lastStorageRead: TimeInterval?
+
+    /// Storage and the network name only appear in the panel and are slow to read,
+    /// so they are left alone while it is closed.
+    var isPanelOpen = false
 
     init() {
         audio.onChange = { [weak self] in self?.refreshVolume() }
+        refreshVolume() // sound outputs; later changes arrive through onChange
         refresh()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = 0.4
@@ -59,15 +65,19 @@ final class SystemMonitor: ObservableObject {
         var next = snapshot
         next.battery = Self.readBattery()
         next.wifi = Self.readWiFi()
-        next.ssid = CWWiFiClient.shared().interface()?.ssid()
         next.volume = audio.level
         next.isMuted = audio.isMuted
-        next.outputs = AudioOutput.all()
-        next.currentOutput = audio.currentDevice
         next.memory = Self.readMemory() ?? next.memory
         next.memoryPressure = Self.readMemoryPressure()
-        next.storage = Self.readStorage() ?? next.storage
         next.cpu = cpuLoad.read() ?? next.cpu
+        if isPanelOpen || lastStorageRead == nil {
+            next.ssid = CWWiFiClient.shared().interface()?.ssid()
+            let now = ProcessInfo.processInfo.systemUptime
+            if lastStorageRead.map({ now - $0 >= 30 }) ?? true {
+                next.storage = Self.readStorage() ?? next.storage
+                lastStorageRead = now
+            }
+        }
         if next != snapshot { snapshot = next }
     }
 

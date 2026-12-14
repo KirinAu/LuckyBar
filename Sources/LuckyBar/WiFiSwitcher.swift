@@ -79,7 +79,7 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
                                                    .enterprise].contains { network.supportsSecurity($0) })
                     }.sorted { ($0.isSaved ? 1 : 0, $0.rssi) > ($1.isSaved ? 1 : 0, $1.rssi) }
                 } catch {
-                    failure = "Scan failed: \(error.localizedDescription)"
+                    failure = tr("Scan failed: \(error.localizedDescription)", "扫描失败：\(error.localizedDescription)")
                 }
             }
             DispatchQueue.main.async {
@@ -113,7 +113,8 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
         if network.isOpen || network.hasPassword {
             join(network, password: nil)
         } else if network.isEnterprise {
-            message = "“\(network.ssid)” needs a work or school sign-in. Join it in Wi-Fi Settings."
+            message = tr("“\(network.ssid)” needs a work or school sign-in. Join it in Wi-Fi Settings.",
+                         "“\(network.ssid)”需要单位或学校账户登录，请在 Wi-Fi 设置中加入。")
         } else {
             passwordPrompt = network.ssid
         }
@@ -134,7 +135,8 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
             DispatchQueue.main.async {
                 self.joining = nil
                 if let failure {
-                    self.message = "Could not join “\(network.ssid)”: \(failure)"
+                    self.message = tr("Could not join “\(network.ssid)”: \(failure)",
+                                      "无法加入“\(network.ssid)”：\(failure)")
                     if !network.isOpen, !network.isEnterprise { self.passwordPrompt = network.ssid }
                 } else {
                     self.passwordPrompt = nil
@@ -142,7 +144,10 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
                        let i = self.networks.firstIndex(where: { $0.ssid == network.ssid }) {
                         self.networks[i].hasPassword = true
                     }
-                    if saveFailed { self.message = "Joined, but the password could not be saved to your keychain." }
+                    if saveFailed {
+                        self.message = tr("Joined, but the password could not be saved to your keychain.",
+                                          "已加入，但密码未能保存到钥匙串。")
+                    }
                 }
             }
         }
@@ -150,10 +155,10 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     /// Returns nil on success, otherwise the reason.
     private func attempt(_ network: WiFiNetwork, password: String?) -> String? {
-        guard let interface = CWWiFiClient.shared().interface() else { return "No Wi-Fi hardware." }
-        guard let target = found[network.ssid] else { return "The network is no longer in range." }
+        guard let interface = CWWiFiClient.shared().interface() else { return tr("No Wi-Fi hardware.", "没有 Wi-Fi 硬件。") }
+        guard let target = found[network.ssid] else { return tr("The network is no longer in range.", "该网络已不在范围内。") }
         let secret = password ?? (network.isOpen ? nil : PasswordStore.password(for: network.ssid))
-        guard secret != nil || network.isOpen else { return "Enter the password to continue." }
+        guard secret != nil || network.isOpen else { return tr("Enter the password to continue.", "请输入密码以继续。") }
         do {
             try interface.associate(to: target, password: secret)
             return nil

@@ -1,0 +1,2 @@
+NSLocationUsageDescription = "macOS requires this to show Wi-Fi network names. Your location is not read or stored.";
+NSLocationWhenInUseUsageDescription = "macOS requires this to show Wi-Fi network names. Your location is not read or stored.";

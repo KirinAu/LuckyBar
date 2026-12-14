@@ -35,6 +35,8 @@ final class ActivityMeterView: NSView {
     private var memory = 0.0
     private var memoryPressure = 1
     private var style = MeterStyle.off
+    private var isCPURevealed = true
+    private var isMemoryRevealed = true
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -61,6 +63,25 @@ final class ActivityMeterView: NSView {
         guard style != self.style else { return }
         self.style = style
         needsLayout = true
+    }
+
+    /// For the launch animation: the bars stay hidden until they are revealed, then rise to their levels.
+    func hideBars() {
+        isCPURevealed = false
+        isMemoryRevealed = false
+        refresh()
+    }
+
+    func revealCPU() {
+        guard !isCPURevealed else { return }
+        isCPURevealed = true
+        refresh()
+    }
+
+    func revealMemory() {
+        guard !isMemoryRevealed else { return }
+        isMemoryRevealed = true
+        refresh()
     }
 
     func startLiveUpdates() {
@@ -113,8 +134,10 @@ final class ActivityMeterView: NSView {
         let memoryTint: NSColor? = memoryPressure >= 4 ? .systemRed
             : memoryPressure >= 2 ? .systemOrange : nil
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            cpuBar.show(cpu, color: cpuTint ?? .labelColor, track: .labelColor)
-            memoryBar.show(memory, color: memoryTint ?? .labelColor, track: .labelColor)
+            cpuBar.opacity = isCPURevealed ? 1 : 0
+            memoryBar.opacity = isMemoryRevealed ? 1 : 0
+            cpuBar.show(isCPURevealed ? cpu : 0, color: cpuTint ?? .labelColor, track: .labelColor)
+            memoryBar.show(isMemoryRevealed ? memory : 0, color: memoryTint ?? .labelColor, track: .labelColor)
         }
     }
 }

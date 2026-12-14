@@ -2,6 +2,8 @@
 
 # LuckyBar
 
+**English** | [简体中文](README.zh-CN.md)
+
 One menu bar icon for battery (ring), Wi-Fi (center) and volume (four dots).
 Click it for memory, storage, CPU, Wi-Fi, battery and volume.
 
@@ -9,7 +11,7 @@ Click it for memory, storage, CPU, Wi-Fi, battery and volume.
 
 Needs a Mac with Apple silicon and macOS 13 or later. It has only been tested on macOS 27.
 
-1. Download `LuckyBar-<version>.zip` from the Releases page, unzip it, and move `LuckyBar.app` to Applications.
+1. Download `LuckyBar-<version>.dmg` from the [Releases page](https://github.com/KirinAu/LuckyBar/releases), open it, and drag LuckyBar to Applications.
 2. Open it. This build is not notarized by Apple, so macOS blocks the first launch.
 3. Go to System Settings > Privacy & Security and click **Open Anyway** next to LuckyBar.
 
@@ -19,6 +21,7 @@ You can also build it yourself, which avoids that warning.
 
 - Build: `./build.sh` (needs only the Xcode Command Line Tools)
 - Run: `open build/LuckyBar.app`
+- Package as a disk image: `./package.sh`
 - Draw sample icons and the panel to PNG: `build/LuckyBar.app/Contents/MacOS/LuckyBar --preview <folder>`
 
 ## The icon
@@ -36,7 +39,7 @@ You can also build it yourself, which avoids that warning.
   names. Passwords you choose to remember are kept in your login keychain ("LuckyBar Wi-Fi"); otherwise they are
   only passed to macOS.
 - **Volume:** the arrow lists sound outputs to switch between.
-- **Customize:** choose panel sections and Open at Login.
+- **Customize:** choose panel sections, language (same as system, English or Simplified Chinese) and Open at Login.
 
 ## Network speed
 

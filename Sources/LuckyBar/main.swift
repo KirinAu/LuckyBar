@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let bluetooth = BluetoothAudio()
     private var flashTimer: Timer?
     private var flash: DeviceFlash?
+    private var launch: LaunchAnimation?
     private let popover = NSPopover()
     private var island: Island?
     private var statusItem: NSStatusItem!
@@ -27,9 +28,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.addSubview(meter)
         }
 
-        let host = NSHostingController(rootView: PanelView(monitor: monitor, switcher: switcher))
-        host.sizingOptions = .preferredContentSize
-        popover.contentViewController = host
         popover.behavior = .transient
         popover.delegate = self
 
@@ -38,23 +36,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         subscription = monitor.$snapshot.sink { [weak self] snapshot in
             guard let self else { return }
             self.drawIcon(snapshot)
-            self.statusItem.button?.toolTip = "CPU \(Int((snapshot.cpu * 100).rounded()))% · "
-                + "Memory \(Int((snapshot.memory.fraction * 100).rounded()))%"
+            self.describeIcon(snapshot)
         }
         meter.startLiveUpdates()
         settingsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.drawIcon(self.monitor.snapshot)
+            self.describeIcon(self.monitor.snapshot)
         }
-        statusItem.button?.setAccessibilityLabel("Battery, Wi-Fi and volume")
         bluetooth.onConnect = { [weak self] symbol in self?.showConnected(symbol) }
+        playLaunchAnimation()
+    }
+
+    /// Assembles the icon part by part, in place.
+    private func playLaunchAnimation() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        launch = LaunchAnimation(time: 0)
+        meter.hideBars()
+        drawIcon(monitor.snapshot)
+        // Starts a moment later, once macOS has put the icon in its place.
+        let start = ProcessInfo.processInfo.systemUptime + 0.3
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            let t = ProcessInfo.processInfo.systemUptime - start
+            self.launch = t < LaunchAnimation.duration ? LaunchAnimation(time: max(t, 0)) : nil
+            if t >= LaunchAnimation.cpuBarStart { self.meter.revealCPU() }
+            if t >= LaunchAnimation.memoryBarStart { self.meter.revealMemory() }
+            self.drawIcon(self.monitor.snapshot)
+            if self.launch == nil { timer.invalidate() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func describeIcon(_ snapshot: Snapshot) {
+        let cpu = Int((snapshot.cpu * 100).rounded()), memory = Int((snapshot.memory.fraction * 100).rounded())
+        statusItem.button?.toolTip = tr("CPU \(cpu)% · Memory \(memory)%", "CPU \(cpu)% · 内存 \(memory)%")
+        statusItem.button?.setAccessibilityLabel(tr("Battery, Wi-Fi and volume", "电池、Wi-Fi 和音量"))
     }
 
     private func drawIcon(_ snapshot: Snapshot) {
         let style = MeterStyle.current
         statusItem.button?.image = StatusIcon.image(for: snapshot, flash: flash,
-                                                    reservedWidth: ActivityMeterView.width(for: style))
+                                                    reservedWidth: ActivityMeterView.width(for: style),
+                                                    launch: launch)
         meter.setStyle(style)
     }
 
@@ -100,7 +125,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            monitor.isPanelOpen = true
             monitor.refresh()
+            // The panel only exists while it is open; otherwise it would keep redrawing unseen.
+            let host = NSHostingController(rootView: PanelView(monitor: monitor, switcher: switcher))
+            host.sizingOptions = .preferredContentSize
+            popover.contentViewController = host
             if switcher.isExpanded { switcher.scan() }
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -128,6 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
+        guard !popover.isShown else { return } // reopened while it was still closing
+        popover.contentViewController = nil
+        monitor.isPanelOpen = false
     }
 }
 
