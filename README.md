@@ -32,9 +32,11 @@ You can also build it yourself, which avoids that warning.
 - **Dots:** volume.
 - **Bars beside the icon:** CPU (left) and memory (right). The memory bar turns orange or red when macOS reports
   memory pressure. Change them with Customize > Activity Bars.
+- **Power readout (optional):** live system wattage beside the activity bars. Toggle with Customize > Power in Menu Bar.
 
 ## The panel
 
+- **Power:** live wattage flow card under Battery (discharging, adapter direct, charging, or hybrid discharge) read from AppleSMC without root, along with battery temperature and cycle count. Toggle with Customize > Power.
 - **Wi-Fi:** click the row to list nearby networks and switch. macOS asks for Location permission to show network
   names. Passwords you choose to remember are kept in your login keychain ("LuckyBar Wi-Fi"); otherwise they are
   only passed to macOS.

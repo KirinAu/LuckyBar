@@ -55,6 +55,8 @@ enum Preview {
             }
         }.padding(16), to: folder.appendingPathComponent("launch.png"))
         saveMeters(to: folder.appendingPathComponent("meters.png"))
+        savePowerMeters(to: folder.appendingPathComponent("meters-power.png"))
+        savePowerStates(to: folder.appendingPathComponent("power.png"))
         let speed = NetworkSpeed()
         speed.start()
         RunLoop.main.run(until: Date().addingTimeInterval(4.2))
@@ -108,6 +110,78 @@ enum Preview {
             let window = NSWindow(contentRect: root.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = root
             meter.show(.both, cpu: load.cpu, memory: load.memory, pressure: load.pressure)
+            root.layoutSubtreeIfNeeded()
+            root.displayIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            root.layer?.render(in: context)
+            context.translateBy(x: cell.width, y: 0)
+        }
+        guard let image = context.makeImage() else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func savePowerStates(to url: URL) {
+        let samples: [(String, PowerSnapshot, Battery?)] = [
+            ("On Battery (20.6 W)",
+             PowerSnapshot(systemWatts: 20.6, adapterWatts: 0, batteryWatts: -20.6, temperature: 31.1, cycleCount: 369),
+             Battery(level: 0.74, isCharging: false, isPluggedIn: false, minutesLeft: 192)),
+            ("High Load on Battery (52.4 W)",
+             PowerSnapshot(systemWatts: 52.4, adapterWatts: 0, batteryWatts: -52.4, temperature: 38.2, cycleCount: 369),
+             Battery(level: 0.48, isCharging: false, isPluggedIn: false, minutesLeft: 65)),
+            ("Adapter Direct / Hold (18.4 W)",
+             PowerSnapshot(systemWatts: 18.4, adapterWatts: 18.4, batteryWatts: 0, temperature: 30.4, cycleCount: 369),
+             Battery(level: 0.80, isCharging: false, isPluggedIn: true)),
+            ("Charging (65.0 W -> 18.2 W + 46.8 W)",
+             PowerSnapshot(systemWatts: 18.2, adapterWatts: 65.0, batteryWatts: 46.8, temperature: 34.6, cycleCount: 369),
+             Battery(level: 0.56, isCharging: true, isPluggedIn: true, minutesLeft: 42)),
+            ("Hybrid Discharge (30.0 W + 15.2 W)",
+             PowerSnapshot(systemWatts: 45.2, adapterWatts: 30.0, batteryWatts: -15.2, temperature: 37.9, cycleCount: 369),
+             Battery(level: 0.62, isCharging: false, isPluggedIn: true))
+        ]
+        save(VStack(alignment: .leading, spacing: 14) {
+            ForEach(samples.indices, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(samples[i].0).font(.caption).foregroundStyle(.secondary)
+                    PowerFlowView(power: samples[i].1, battery: samples[i].2)
+                }
+            }
+        }.padding(16).frame(width: 310), to: url)
+    }
+
+    private static func savePowerMeters(to url: URL) {
+        let cases: [(watts: Double, charging: Bool, cpu: Double, memory: Double)] = [
+            (9.4, false, 0.15, 0.52),
+            (20.6, false, 0.42, 0.72),
+            (65.0, true, 0.78, 0.84)
+        ]
+        let cell = NSSize(width: 96, height: 33), scale: CGFloat = 4
+        guard let context = CGContext(data: nil, width: Int(cell.width * scale) * cases.count, height: Int(cell.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        context.scaleBy(x: scale, y: scale)
+        context.setFillColor(CGColor(gray: 0.18, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: cell.width * CGFloat(cases.count), height: cell.height))
+        for c in cases {
+            let snapshot = Snapshot(
+                battery: Battery(level: 0.74, isCharging: c.charging, isPluggedIn: c.charging),
+                wifi: .connected(bars: 3, rssi: -50),
+                volume: 0.75,
+                power: PowerSnapshot(systemWatts: c.watts, adapterWatts: c.charging ? c.watts : 0,
+                                     batteryWatts: c.charging ? 20 : -c.watts, temperature: 31.1, cycleCount: 369)
+            )
+            let reserved = ActivityMeterView.width(for: .both)
+            let trailing = StatusIcon.powerWidth(for: snapshot, showPower: true)
+            let icon = NSImageView(image: StatusIcon.image(for: snapshot, reservedWidth: reserved, showPower: true))
+            icon.frame = NSRect(origin: .zero, size: cell)
+            let meter = ActivityMeterView(frame: icon.frame)
+            let root = NSView(frame: icon.frame)
+            root.wantsLayer = true
+            root.appearance = NSAppearance(named: .darkAqua)
+            root.addSubview(icon)
+            root.addSubview(meter)
+            let window = NSWindow(contentRect: root.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = root
+            meter.show(.both, cpu: c.cpu, memory: c.memory, pressure: 1, trailingWidth: trailing)
             root.layoutSubtreeIfNeeded()
             root.displayIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))

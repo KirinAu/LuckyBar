@@ -74,16 +74,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func describeIcon(_ snapshot: Snapshot) {
         let cpu = Int((snapshot.cpu * 100).rounded()), memory = Int((snapshot.memory.fraction * 100).rounded())
-        statusItem.button?.toolTip = tr("CPU \(cpu)% · Memory \(memory)%", "CPU \(cpu)% · 内存 \(memory)%")
+        var tip = tr("CPU \(cpu)% · Memory \(memory)%", "CPU \(cpu)% · 内存 \(memory)%")
+        if let power = snapshot.power {
+            let watts = PowerSnapshot.formatWatts(power.systemWatts)
+            tip += tr(" · Power \(watts)", " · 功耗 \(watts)")
+        }
+        statusItem.button?.toolTip = tip
         statusItem.button?.setAccessibilityLabel(tr("Battery, Wi-Fi and volume", "电池、Wi-Fi 和音量"))
     }
 
     private func drawIcon(_ snapshot: Snapshot) {
         let style = MeterStyle.current
+        let showPower = StatusIcon.showPowerInMenuBar
+        let trailingWidth = StatusIcon.powerWidth(for: snapshot, showPower: showPower)
         statusItem.button?.image = StatusIcon.image(for: snapshot, flash: flash,
                                                     reservedWidth: ActivityMeterView.width(for: style),
+                                                    showPower: showPower,
                                                     launch: launch)
-        meter.setStyle(style)
+        meter.setStyle(style, trailingWidth: trailingWidth)
     }
 
     /// Springs the device symbol in with a small bounce, holds it, then eases back to Wi-Fi.

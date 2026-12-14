@@ -36,40 +36,59 @@ struct Snapshot: Equatable {
     var storage = Usage(used: 0, total: 0)
     var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
+    var power: PowerSnapshot?
 }
 
-/// Polls system state every two seconds; volume changes arrive immediately.
+/// Polls system state every two seconds (every second while the panel is open); volume changes arrive immediately.
 final class SystemMonitor: ObservableObject {
     @Published private(set) var snapshot = Snapshot()
 
     private let audio = AudioVolume()
     private var timer: Timer?
     private let cpuLoad = CPULoad()
+    private let powerMonitor = PowerMonitor()
     private var lastStorageRead: TimeInterval?
 
     /// Storage and the network name only appear in the panel and are slow to read,
     /// so they are left alone while it is closed.
-    var isPanelOpen = false
+    var isPanelOpen = false {
+        didSet {
+            guard isPanelOpen != oldValue else { return }
+            scheduleTimer()
+        }
+    }
 
     init() {
         audio.onChange = { [weak self] in self?.refreshVolume() }
         refreshVolume() // sound outputs; later changes arrive through onChange
         refresh()
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
-        timer.tolerance = 0.4
+        scheduleTimer()
+    }
+
+    deinit {
+        timer?.invalidate()
+    }
+
+    private func scheduleTimer() {
+        timer?.invalidate()
+        let interval: TimeInterval = isPanelOpen ? 1 : 2
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
+        timer.tolerance = isPanelOpen ? 0.15 : 0.4
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
     func refresh() {
         var next = snapshot
-        next.battery = Self.readBattery()
+        let battery = Self.readBattery()
+        next.battery = battery
         next.wifi = Self.readWiFi()
         next.volume = audio.level
         next.isMuted = audio.isMuted
         next.memory = Self.readMemory() ?? next.memory
         next.memoryPressure = Self.readMemoryPressure()
         next.cpu = cpuLoad.read() ?? next.cpu
+        next.power = powerMonitor.read(battery: battery) ?? next.power
         if isPanelOpen || lastStorageRead == nil {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
             let now = ProcessInfo.processInfo.systemUptime

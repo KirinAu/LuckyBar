@@ -35,6 +35,7 @@ final class ActivityMeterView: NSView {
     private var memory = 0.0
     private var memoryPressure = 1
     private var style = MeterStyle.off
+    private var trailingWidth: CGFloat = 0
     private var isCPURevealed = true
     private var isMemoryRevealed = true
 
@@ -51,17 +52,18 @@ final class ActivityMeterView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// Shows fixed values; used for previews.
-    func show(_ style: MeterStyle, cpu: Double, memory: Double, pressure: Int) {
+    func show(_ style: MeterStyle, cpu: Double, memory: Double, pressure: Int, trailingWidth: CGFloat = 0) {
         self.cpu = cpu
         self.memory = memory
         memoryPressure = pressure
-        setStyle(style)
+        setStyle(style, trailingWidth: trailingWidth)
         refresh()
     }
 
-    func setStyle(_ style: MeterStyle) {
-        guard style != self.style else { return }
+    func setStyle(_ style: MeterStyle, trailingWidth: CGFloat = 0) {
+        guard style != self.style || trailingWidth != self.trailingWidth else { return }
         self.style = style
+        self.trailingWidth = trailingWidth
         needsLayout = true
     }
 
@@ -103,8 +105,8 @@ final class ActivityMeterView: NSView {
 
     override func layout() {
         super.layout()
-        // The button centers its image, which is the icon plus the space reserved for the bars.
-        let imageWidth = StatusIcon.displaySize + Self.width(for: style)
+        // The button centers its image, which is the icon plus the space reserved for the bars and optional power label.
+        let imageWidth = StatusIcon.displaySize + Self.width(for: style) + trailingWidth
         var x = (bounds.midX - imageWidth / 2 + StatusIcon.displaySize + Self.leading).rounded()
         let y = ((bounds.height - Self.barSize.height) / 2 * 2).rounded() / 2
         CATransaction.begin()

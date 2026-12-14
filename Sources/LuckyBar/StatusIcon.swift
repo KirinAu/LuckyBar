@@ -11,6 +11,12 @@ struct DeviceFlash {
 enum StatusIcon {
     /// Size in the menu bar, in points. Change this to resize the whole icon.
     static let displaySize: CGFloat = 24
+    static let powerInMenuBarKey = "showPowerInMenuBar"
+    static var showPowerInMenuBar: Bool {
+        UserDefaults.standard.bool(forKey: powerInMenuBarKey)
+    }
+    private static let powerGap: CGFloat = 5
+    private static let powerFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     /// The drawing code below uses a 20 x 20 grid.
     private static let side: CGFloat = 20
     private static let center = NSPoint(x: 10, y: 10)
@@ -21,15 +27,24 @@ enum StatusIcon {
     }
     private static let dim: CGFloat = 0.28
 
+    static func powerWidth(for s: Snapshot, showPower: Bool) -> CGFloat {
+        guard showPower, let power = s.power else { return 0 }
+        let sample = power.systemWatts >= 100 ? "888W" : "88.8W"
+        let measured = (sample as NSString).size(withAttributes: [.font: powerFont]).width
+        return ceil(powerGap + measured)
+    }
+
     static func image(for s: Snapshot, flash: DeviceFlash? = nil, reservedWidth: CGFloat = 0,
-                      launch: LaunchAnimation? = nil) -> NSImage {
+                      showPower: Bool = false, launch: LaunchAnimation? = nil) -> NSImage {
         let tint = ringTint(s.battery)
         let isTinted = tint != nil || flash != nil
-        let size = NSSize(width: displaySize + reservedWidth, height: displaySize)
+        let trailingWidth = powerWidth(for: s, showPower: showPower)
+        let size = NSSize(width: displaySize + reservedWidth + trailingWidth, height: displaySize)
         let image = NSImage(size: size, flipped: false) { _ in
-            NSGraphicsContext.current?.cgContext.scaleBy(x: displaySize / side, y: displaySize / side)
             // A template image only needs alpha; with a tint, labelColor follows the menu bar's appearance.
             let ink: NSColor = isTinted ? .labelColor : .black
+            NSGraphicsContext.current?.saveGraphicsState()
+            NSGraphicsContext.current?.cgContext.scaleBy(x: displaySize / side, y: displaySize / side)
             drawBattery(s.battery, ink: ink, tint: tint ?? ink, launch: launch)
             drawPower(s.battery, ink: ink, amount: launch?.power ?? 1)
             if let flash, let context = NSGraphicsContext.current?.cgContext {
@@ -45,6 +60,22 @@ enum StatusIcon {
             }
             let dots = flash.flatMap { ink.blended(withFraction: $0.amount, of: .systemBlue) } ?? ink
             drawVolume(s.isMuted ? 0 : s.volume ?? 0, ink: dots, launch: launch)
+            NSGraphicsContext.current?.restoreGraphicsState()
+
+            if trailingWidth > 0, let power = s.power {
+                let textAlpha = launch?.level ?? 1
+                let label = NSAttributedString(
+                    string: PowerSnapshot.compactWatts(power.systemWatts),
+                    attributes: [
+                        .font: powerFont,
+                        .foregroundColor: ink.withAlphaComponent(textAlpha)
+                    ]
+                )
+                let labelSize = label.size()
+                let x = displaySize + reservedWidth + powerGap
+                let y = ((displaySize - labelSize.height) / 2).rounded() + 0.5
+                label.draw(at: NSPoint(x: x, y: y))
+            }
             return true
         }
         image.isTemplate = !isTinted

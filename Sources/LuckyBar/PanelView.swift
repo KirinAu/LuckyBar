@@ -8,11 +8,13 @@ struct PanelView: View {
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
     @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showPower") private var showPower = true
     @AppStorage("showStatus") private var showStatus = true
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
     @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
+    @AppStorage(StatusIcon.powerInMenuBarKey) private var showMenuBarPower = false
     @AppStorage("expandOutputs") private var expandOutputs = false
 
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
@@ -32,8 +34,11 @@ struct PanelView: View {
             if showCPU {
                 UsageRow(icon: "cpu", title: "CPU", fraction: s.cpu, detail: nil)
             }
+            if showPower, (!showStatus || s.battery == nil), let power = s.power {
+                standalonePowerSection(power)
+            }
             if showStatus {
-                if showMemory || showStorage || showCPU { Divider() }
+                if showMemory || showStorage || showCPU || (showPower && s.battery == nil && s.power != nil) { Divider() }
                 statusRows
             }
             Divider()
@@ -48,8 +53,13 @@ struct PanelView: View {
     @ViewBuilder private var statusRows: some View {
         WiFiSection(switcher: switcher, state: s.wifi, currentSSID: s.ssid, refresh: monitor.refresh)
         if let battery = s.battery {
-            InfoRow(icon: battery.isCharging ? "battery.100.bolt" : battery.isPluggedIn ? "powerplug.fill" : "battery.75",
-                    title: tr("Battery", "电池"), value: percent(battery.level), detail: batteryDetail(battery))
+            VStack(alignment: .leading, spacing: 8) {
+                InfoRow(icon: batteryIcon(battery),
+                        title: tr("Battery", "电池"), value: percent(battery.level), detail: batteryDetail(battery))
+                if showPower, let power = s.power {
+                    PowerFlowView(power: power, battery: battery)
+                }
+            }
         }
         HStack(spacing: 10) {
             Button(action: monitor.toggleMute) {
@@ -111,6 +121,7 @@ struct PanelView: View {
                 Toggle(tr("Memory", "内存"), isOn: $showMemory)
                 Toggle(tr("Storage", "储存空间"), isOn: $showStorage)
                 Toggle("CPU", isOn: $showCPU)
+                Toggle(tr("Power", "功耗"), isOn: $showPower)
                 Toggle(tr("Wi-Fi, Battery, Volume", "Wi-Fi、电池、音量"), isOn: $showStatus)
                 Divider()
                 Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
@@ -119,6 +130,7 @@ struct PanelView: View {
                     Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
                     Text(tr("Off", "关闭")).tag(MeterStyle.off)
                 }
+                Toggle(tr("Power in Menu Bar", "菜单栏显示功耗"), isOn: $showMenuBarPower)
                 Picker(tr("Network Speed", "网速"), selection: $islandPosition) {
                     Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
                     Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
@@ -140,6 +152,30 @@ struct PanelView: View {
             Button(tr("Quit", "退出")) { NSApp.terminate(nil) }.buttonStyle(.plain)
         }
         .foregroundStyle(.secondary)
+    }
+
+    private func standalonePowerSection(_ power: PowerSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "bolt.fill").frame(width: 20)
+                Text(tr("Power", "功耗")).fontWeight(.medium)
+                Spacer()
+                Text(PowerSnapshot.formatWatts(power.systemWatts)).monospacedDigit()
+            }
+            PowerFlowView(power: power, battery: s.battery)
+        }
+    }
+
+    private func batteryIcon(_ battery: Battery) -> String {
+        if battery.isCharging { return "battery.100.bolt" }
+        if battery.isPluggedIn { return "powerplug.fill" }
+        switch battery.level {
+        case 0.875...: return "battery.100"
+        case 0.625...: return "battery.75"
+        case 0.375...: return "battery.50"
+        case 0.125...: return "battery.25"
+        default: return "battery.0"
+        }
     }
 
     private func batteryDetail(_ b: Battery) -> String {
