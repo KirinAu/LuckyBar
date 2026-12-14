@@ -58,9 +58,7 @@ enum StatusIcon {
                       showPower: Bool = false, launch: LaunchAnimation? = nil) -> NSImage {
         let tint = ringTint(s.battery)
         let volumeLevel = s.isMuted ? 0 : (s.volume ?? 0)
-        // Always use appearance-aware drawing when a battery badge is present so the frosted
-        // foreground capsule renders with proper light/dark glass translucency instead of template monochrome.
-        let isTinted = s.battery != nil || tint != nil || flash != nil || volumeLevel > 0
+        let isTinted = tint != nil || flash != nil || volumeLevel > 0
         let trailingWidth = powerWidth(for: s, showPower: showPower)
         let size = NSSize(width: displaySize + reservedWidth + trailingWidth, height: displaySize)
         let image = NSImage(size: size, flipped: false) { _ in
@@ -69,8 +67,8 @@ enum StatusIcon {
             NSGraphicsContext.current?.saveGraphicsState()
             NSGraphicsContext.current?.cgContext.scaleBy(x: displaySize / side, y: displaySize / side)
             let ringColor = tint ?? ink
-            drawBattery(s.battery, ink: ink, tint: ringColor, launch: launch)
-            drawPower(s.battery, ink: ink, ringTint: ringColor, launch: launch)
+            drawBatteryWithFrost(s.battery, ink: ink, tint: ringColor, launch: launch)
+            drawPower(s.battery, ink: ink, amount: launch?.power ?? 1)
             if let flash, let context = NSGraphicsContext.current?.cgContext {
                 context.saveGState()
                 context.setAlpha(1 - flash.amount)
@@ -112,6 +110,78 @@ enum StatusIcon {
         return battery.level <= 0.2 ? .systemRed : nil
     }
 
+    private static func powerBadgeMetrics(for battery: Battery) -> (onPower: Bool, number: NSAttributedString, font: NSFont, width: CGFloat) {
+        let onPower = battery.isCharging || battery.isPluggedIn
+        let percent = Int((battery.level * 100).rounded())
+        let font = numberFont(size: percent >= 100 ? 6.2 : 7.2)
+        let number = NSAttributedString(string: "\(percent)", attributes: [
+            .font: font, .foregroundColor: NSColor.black, .kern: -0.2
+        ])
+        let width = onPower ? 5.2 : number.size().width
+        return (onPower, number, font, width)
+    }
+
+    /// Draws the continuous battery ring. Behind the top battery badge, instead of cutting a hard
+    /// gap, the ring feathers smoothly into a soft frosted blur that flows unbroken behind the glyph.
+    private static func drawBatteryWithFrost(_ battery: Battery?, ink: NSColor, tint: NSColor, launch: LaunchAnimation?) {
+        let amount = min(max(launch?.power ?? 1, 0), 1)
+        guard let battery, amount > 0, let context = NSGraphicsContext.current?.cgContext else {
+            drawBattery(battery, ink: ink, tint: tint, launch: launch)
+            return
+        }
+        let metrics = powerBadgeMetrics(for: battery)
+        let frostCenter = CGPoint(x: center.x, y: 17.5)
+        let rx = metrics.width / 2 + 3.4
+        let ry: CGFloat = 3.8
+
+        // Layer 1: Continuous crisp ring, softly attenuated behind the top glyph via a smooth radial feather.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        drawBattery(battery, ink: ink, tint: tint, launch: launch)
+        applyEllipticalGradientMask(in: context, center: frostCenter, rx: rx, ry: ry,
+                                    blendMode: .destinationOut,
+                                    stops: [
+                                        (0.00, 0.86 * amount),
+                                        (0.55, 0.80 * amount),
+                                        (0.82, 0.30 * amount),
+                                        (1.00, 0.00)
+                                    ])
+        context.endTransparencyLayer()
+
+        // Layer 2: Soft frosted bloom of the exact continuous ring strictly inside the feathered zone.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        for (blurWidth, alpha) in [(CGFloat(3.5), CGFloat(0.09)),
+                                   (CGFloat(2.6), CGFloat(0.13))] {
+            drawBattery(battery, ink: ink, tint: tint, launch: launch,
+                        lineWidth: blurWidth, alphaMultiplier: alpha * amount)
+        }
+        applyEllipticalGradientMask(in: context, center: frostCenter, rx: rx, ry: ry,
+                                    blendMode: .destinationIn,
+                                    stops: [
+                                        (0.00, 1.00),
+                                        (0.55, 0.85),
+                                        (0.84, 0.25),
+                                        (1.00, 0.00)
+                                    ])
+        context.endTransparencyLayer()
+    }
+
+    private static func applyEllipticalGradientMask(in context: CGContext, center: CGPoint,
+                                                    rx: CGFloat, ry: CGFloat,
+                                                    blendMode: CGBlendMode,
+                                                    stops: [(CGFloat, CGFloat)]) {
+        let colors = stops.map { NSColor.black.withAlphaComponent($0.1).cgColor } as CFArray
+        let locations = stops.map { $0.0 }
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: colors, locations: locations) else { return }
+        context.saveGState()
+        context.setBlendMode(blendMode)
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: rx, y: ry)
+        context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0,
+                                   endCenter: .zero, endRadius: 1, options: [.drawsAfterEndLocation])
+        context.restoreGState()
+    }
+
     private static func drawBattery(_ battery: Battery?, ink: NSColor, tint: NSColor, launch: LaunchAnimation?,
                                     lineWidth: CGFloat = 1.9, alphaMultiplier: CGFloat = 1) {
         let start: CGFloat = 212, sweep: CGFloat = 244 // clockwise, open at the bottom
@@ -129,116 +199,43 @@ enum StatusIcon {
         ring(CGFloat(battery?.level ?? 1) * (launch?.level ?? 1), tint) // Macs without a battery show a full ring
     }
 
-    /// Places a frosted foreground capsule over the continuous top of the battery ring, diffusing
-    /// the ring smoothly through the glass layer behind the percentage, bolt or plug.
-    private static func drawPower(_ battery: Battery?, ink: NSColor, ringTint: NSColor, launch: LaunchAnimation?) {
-        let amount = launch?.power ?? 1
+    /// Clean, frameless foreground battery indicator sitting naturally over the frosted ring top.
+    private static func drawPower(_ battery: Battery?, ink: NSColor, amount: CGFloat) {
         guard let battery, amount > 0, let context = NSGraphicsContext.current?.cgContext else { return }
-        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let onPower = battery.isCharging || battery.isPluggedIn
         let percent = Int((battery.level * 100).rounded())
-        let font = numberFont(size: percent >= 100 ? 5.6 : 6.4)
+        let font = numberFont(size: percent >= 100 ? 6.2 : 7.2)
         let number = NSAttributedString(string: "\(percent)", attributes: [
-            .font: font, .foregroundColor: ink, .kern: -0.25
+            .font: font, .foregroundColor: ink, .kern: -0.2
         ])
-        let contentWidth = onPower ? 4.4 : number.size().width
-        let pillWidth = min(max(contentWidth + (percent >= 100 ? 2.4 : 2.8), 7.4), 13.4)
-        let pillHeight: CGFloat = 5.9
-        let pillCenter = NSPoint(x: center.x, y: 16.55)
-        let pillRect = NSRect(x: pillCenter.x - pillWidth / 2, y: pillCenter.y - pillHeight / 2,
-                              width: pillWidth, height: pillHeight)
-        let pillRadius = pillHeight / 2
-        let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: pillRadius, yRadius: pillRadius)
-        let pillCGPath = CGPath(roundedRect: pillRect, cornerWidth: pillRadius, cornerHeight: pillRadius, transform: nil)
-        let clampedAmount = min(amount, 1)
 
         context.saveGState()
         defer { context.restoreGState() }
-        grow(around: pillCenter, by: amount)
-
-        // 1. Softly clear the crisp ring strictly inside the glass capsule, then re-render the
-        //    exact continuous battery ring through a multi-pass optical blur so it visibly passes
-        //    behind the frosted surface without competing with the foreground glyph.
-        context.saveGState()
-        context.setAlpha(clampedAmount)
-        context.setBlendMode(.clear)
-        context.addPath(pillCGPath)
-        context.fillPath()
-        context.restoreGState()
-
-        // 2. Subtle elevation shadow so the frosted badge reads as a foreground layer.
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: -0.35), blur: 1.0,
-                          color: NSColor.black.withAlphaComponent(isDark ? 0.45 : 0.16).cgColor)
-        let glassBase = isDark
-            ? NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 0.62 * clampedAmount)
-            : NSColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 0.66 * clampedAmount)
-        glassBase.setFill()
-        pillPath.fill()
-        context.restoreGState()
-
-        // 3. Diffused pass-through of the continuous battery ring inside the frosted capsule.
-        context.saveGState()
-        context.addPath(pillCGPath)
-        context.clip()
-        for (blurWidth, alpha) in [(CGFloat(4.2), CGFloat(0.11)),
-                                   (CGFloat(3.1), CGFloat(0.16)),
-                                   (CGFloat(2.2), CGFloat(0.18))] {
-            drawBattery(battery, ink: ink, tint: ringTint, launch: launch,
-                        lineWidth: blurWidth, alphaMultiplier: alpha * clampedAmount)
-        }
-        // Subtle top-to-bottom frosted glass sheen.
-        let sheenColors = isDark
-            ? [NSColor.white.withAlphaComponent(0.16 * clampedAmount).cgColor,
-               NSColor.white.withAlphaComponent(0.03 * clampedAmount).cgColor]
-            : [NSColor.white.withAlphaComponent(0.55 * clampedAmount).cgColor,
-               NSColor.white.withAlphaComponent(0.18 * clampedAmount).cgColor]
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                     colors: sheenColors as CFArray, locations: [0, 1]) {
-            context.drawLinearGradient(gradient,
-                                       start: CGPoint(x: pillRect.midX, y: pillRect.maxY),
-                                       end: CGPoint(x: pillRect.midX, y: pillRect.minY),
-                                       options: [])
-        }
-        context.restoreGState()
-
-        // 4. Crisp translucent glass rim separating the foreground pill from both the ring and menu bar.
-        let border = isDark
-            ? NSColor.white.withAlphaComponent(0.28 * clampedAmount)
-            : NSColor.black.withAlphaComponent(0.16 * clampedAmount)
-        let borderRect = pillRect.insetBy(dx: 0.25, dy: 0.25)
-        let borderPath = NSBezierPath(roundedRect: borderRect, xRadius: borderRect.height / 2, yRadius: borderRect.height / 2)
-        borderPath.lineWidth = 0.5
-        border.setStroke()
-        borderPath.stroke()
-
-        // 5. Foreground battery percentage, bolt or plug centered cleanly on top of the frosted layer.
+        grow(around: NSPoint(x: center.x, y: 17), by: amount)
         guard onPower else {
             let line = CTLineCreateWithAttributedString(number)
             let glyphBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            let topCenterY = side - glyphBounds.height / 2 - 0.7
             context.textMatrix = .identity
-            context.textPosition = CGPoint(x: pillCenter.x - glyphBounds.midX,
-                                           y: pillCenter.y - glyphBounds.midY)
+            context.textPosition = CGPoint(x: center.x - glyphBounds.midX,
+                                           y: topCenterY - glyphBounds.midY)
             CTLineDraw(line, context)
             return
         }
         ink.setFill()
         if battery.isCharging {
             let bolt = NSBezierPath()
-            let points: [(CGFloat, CGFloat)] = [
-                (10.65, 18.85), (8.25, 16.25), (9.7, 16.25),
-                (9.35, 14.25), (11.75, 16.85), (10.3, 16.85)
-            ]
+            let points: [(CGFloat, CGFloat)] = [(10.9, 20), (7.6, 16.3), (9.6, 16.3), (9.1, 13.6), (12.4, 17.3), (10.4, 17.3)]
             bolt.move(to: NSPoint(x: points[0].0, y: points[0].1))
             for p in points.dropFirst() { bolt.line(to: NSPoint(x: p.0, y: p.1)) }
             bolt.close()
             bolt.fill()
         } else {
-            // Upright plug centered comfortably inside the frosted capsule.
-            NSBezierPath(rect: NSRect(x: 8.8, y: 17.55, width: 0.75, height: 1.25)).fill()
-            NSBezierPath(rect: NSRect(x: 10.45, y: 17.55, width: 0.75, height: 1.25)).fill()
-            NSBezierPath(roundedRect: NSRect(x: 8.15, y: 15.45, width: 3.7, height: 2.3), xRadius: 0.85, yRadius: 0.85).fill()
-            NSBezierPath(rect: NSRect(x: 9.6, y: 14.45, width: 0.8, height: 1.15)).fill()
+            // Upright plug: two prongs, a body and a short cord.
+            NSBezierPath(rect: NSRect(x: 8.5, y: 18, width: 0.9, height: 2)).fill()
+            NSBezierPath(rect: NSRect(x: 10.6, y: 18, width: 0.9, height: 2)).fill()
+            NSBezierPath(roundedRect: NSRect(x: 7.7, y: 15.4, width: 4.6, height: 2.9), xRadius: 1.1, yRadius: 1.1).fill()
+            NSBezierPath(rect: NSRect(x: 9.5, y: 14.2, width: 1, height: 1.5)).fill()
         }
     }
 
