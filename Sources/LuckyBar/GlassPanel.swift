@@ -15,9 +15,9 @@ enum GlassStyle: String {
 final class LiquidGlassPanelController: NSObject {
     var onClose: (() -> Void)?
 
-    /// Transparent outer margin around the rounded glass view so its own native rounded shadow
-    /// renders unclipped while `panel.hasShadow = false` eliminates WindowServer's square rim.
-    private static let shadowInset: CGFloat = 18
+    /// Generous transparent outer margin so `NSGlassEffectView`'s natural Gaussian elevation
+    /// shadow fades completely to zero alpha without being clipped into a visible box.
+    private static let shadowInsets = NSEdgeInsets(top: 20, left: 44, bottom: 52, right: 44)
     private static let cornerRadius: CGFloat = 22
 
     private var panel: GlassPanel?
@@ -103,12 +103,12 @@ final class LiquidGlassPanelController: NSObject {
     }
 
     private func layoutViews(in windowSize: NSSize) {
-        let inset = Self.shadowInset
+        let m = Self.shadowInsets
         let contentRect = NSRect(
-            x: inset,
-            y: inset,
-            width: max(1, windowSize.width - inset * 2),
-            height: max(1, windowSize.height - inset * 2)
+            x: m.left,
+            y: m.bottom,
+            width: max(1, windowSize.width - m.left - m.right),
+            height: max(1, windowSize.height - m.top - m.bottom)
         )
         wrapperView?.frame = NSRect(origin: .zero, size: windowSize)
         glassView?.frame = contentRect
@@ -117,18 +117,18 @@ final class LiquidGlassPanelController: NSObject {
 
     private func resizeTo(contentHeight: CGFloat) {
         guard let panel, panel.isVisible, contentHeight > 40 else { return }
-        let inset = Self.shadowInset
-        let desiredWindowHeight = ceil(contentHeight) + inset * 2
+        let m = Self.shadowInsets
+        let desiredWindowHeight = ceil(contentHeight) + m.top + m.bottom
         guard abs(panel.frame.height - desiredWindowHeight) >= 1 else { return }
         var frame = panel.frame
-        let topContentY = frame.maxY - inset
+        let topContentY = frame.maxY - m.top
         frame.size.height = desiredWindowHeight
-        frame.origin.y = (topContentY + inset) - desiredWindowHeight
+        frame.origin.y = (topContentY + m.top) - desiredWindowHeight
         if let screen = panel.screen ?? NSScreen.main {
             let minContentY = screen.visibleFrame.minY + 8
-            if frame.origin.y + inset < minContentY {
-                frame.origin.y = minContentY - inset
-                frame.size.height = max(120 + inset * 2, (topContentY - minContentY) + inset * 2)
+            if frame.origin.y + m.bottom < minContentY {
+                frame.origin.y = minContentY - m.bottom
+                frame.size.height = max(120 + m.top + m.bottom, (topContentY - minContentY) + m.top + m.bottom)
             }
         }
         panel.setFrame(frame, display: true)
@@ -136,7 +136,7 @@ final class LiquidGlassPanelController: NSObject {
     }
 
     private func targetWindowFrame(for contentSize: NSSize, relativeTo button: NSStatusBarButton) -> NSRect {
-        let inset = Self.shadowInset
+        let m = Self.shadowInsets
         let buttonRect = button.window?.frame ?? .zero
         let screen = button.window?.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -146,16 +146,22 @@ final class LiquidGlassPanelController: NSObject {
         let maxContentHeight = max(160, topContentY - visible.minY - 8)
         let contentHeight = min(contentSize.height, maxContentHeight)
         return NSRect(
-            x: contentX - inset,
-            y: topContentY - contentHeight - inset,
-            width: contentSize.width + inset * 2,
-            height: contentHeight + inset * 2
+            x: contentX - m.left,
+            y: topContentY - contentHeight - m.bottom,
+            width: contentSize.width + m.left + m.right,
+            height: contentHeight + m.top + m.bottom
         )
     }
 
     private func visibleGlassScreenFrame() -> NSRect? {
         guard let panel else { return nil }
-        return panel.frame.insetBy(dx: Self.shadowInset, dy: Self.shadowInset)
+        let m = Self.shadowInsets
+        return NSRect(
+            x: panel.frame.minX + m.left,
+            y: panel.frame.minY + m.bottom,
+            width: panel.frame.width - m.left - m.right,
+            height: panel.frame.height - m.top - m.bottom
+        )
     }
 
     private func makePanel() -> GlassPanel {
@@ -282,6 +288,12 @@ private final class GlassPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    // Allow the transparent top shadow margin to extend slightly into the menu bar area so the
+    // visible glass card stays anchored right below the menu bar icon.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
