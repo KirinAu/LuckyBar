@@ -15,7 +15,13 @@ enum GlassStyle: String {
 final class LiquidGlassPanelController: NSObject {
     var onClose: (() -> Void)?
 
+    /// Transparent outer margin around the rounded glass view so its own native rounded shadow
+    /// renders unclipped while `panel.hasShadow = false` eliminates WindowServer's square rim.
+    private static let shadowInset: CGFloat = 18
+    private static let cornerRadius: CGFloat = 22
+
     private var panel: GlassPanel?
+    private var wrapperView: GlassWrapperView?
     private var glassView: NSView?
     private var hostingView: NSHostingView<AnyView>?
     private weak var anchorButton: NSStatusBarButton?
@@ -47,7 +53,7 @@ final class LiquidGlassPanelController: NSObject {
             GlassContentContainer(
                 content: content,
                 onHeightChange: { [weak self] height in
-                    self?.resizeTo(height: height)
+                    self?.resizeTo(contentHeight: height)
                 }
             )
         )
@@ -56,17 +62,18 @@ final class LiquidGlassPanelController: NSObject {
         host.autoresizingMask = [.width, .height]
 
         let backdrop = makeGlassBackdrop(wrapping: host)
-        panel.contentView = backdrop
+        let wrapper = GlassWrapperView(glassView: backdrop)
+
+        panel.contentView = wrapper
+        wrapperView = wrapper
         glassView = backdrop
         hostingView = host
 
         let fitting = host.fittingSize
-        let width = max(fitting.width, 310)
-        let height = max(fitting.height, 120)
-        let frame = targetFrame(for: NSSize(width: width, height: height), relativeTo: button)
+        let contentSize = NSSize(width: max(fitting.width, 310), height: max(fitting.height, 120))
+        let frame = targetWindowFrame(for: contentSize, relativeTo: button)
         panel.setFrame(frame, display: true)
-        backdrop.frame = NSRect(origin: .zero, size: frame.size)
-        host.frame = backdrop.bounds
+        layoutViews(in: frame.size)
 
         NSApp.activate(ignoringOtherApps: true)
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -89,42 +96,66 @@ final class LiquidGlassPanelController: NSObject {
         guard let panel, panel.isVisible else { return }
         panel.orderOut(nil)
         panel.contentView = nil
+        wrapperView = nil
         glassView = nil
         hostingView = nil
         onClose?()
     }
 
-    private func resizeTo(height: CGFloat) {
-        guard let panel, panel.isVisible, height > 40 else { return }
-        let roundedHeight = ceil(height)
-        guard abs(panel.frame.height - roundedHeight) >= 1 else { return }
+    private func layoutViews(in windowSize: NSSize) {
+        let inset = Self.shadowInset
+        let contentRect = NSRect(
+            x: inset,
+            y: inset,
+            width: max(1, windowSize.width - inset * 2),
+            height: max(1, windowSize.height - inset * 2)
+        )
+        wrapperView?.frame = NSRect(origin: .zero, size: windowSize)
+        glassView?.frame = contentRect
+        hostingView?.frame = glassView?.bounds ?? NSRect(origin: .zero, size: contentRect.size)
+    }
+
+    private func resizeTo(contentHeight: CGFloat) {
+        guard let panel, panel.isVisible, contentHeight > 40 else { return }
+        let inset = Self.shadowInset
+        let desiredWindowHeight = ceil(contentHeight) + inset * 2
+        guard abs(panel.frame.height - desiredWindowHeight) >= 1 else { return }
         var frame = panel.frame
-        let topY = frame.maxY
-        frame.size.height = roundedHeight
-        frame.origin.y = topY - roundedHeight
+        let topContentY = frame.maxY - inset
+        frame.size.height = desiredWindowHeight
+        frame.origin.y = (topContentY + inset) - desiredWindowHeight
         if let screen = panel.screen ?? NSScreen.main {
-            let minY = screen.visibleFrame.minY + 8
-            if frame.origin.y < minY {
-                frame.origin.y = minY
-                frame.size.height = max(120, topY - minY)
+            let minContentY = screen.visibleFrame.minY + 8
+            if frame.origin.y + inset < minContentY {
+                frame.origin.y = minContentY - inset
+                frame.size.height = max(120 + inset * 2, (topContentY - minContentY) + inset * 2)
             }
         }
         panel.setFrame(frame, display: true)
-        glassView?.frame = NSRect(origin: .zero, size: frame.size)
-        hostingView?.frame = glassView?.bounds ?? NSRect(origin: .zero, size: frame.size)
-        panel.invalidateShadow()
+        layoutViews(in: frame.size)
     }
 
-    private func targetFrame(for size: NSSize, relativeTo button: NSStatusBarButton) -> NSRect {
+    private func targetWindowFrame(for contentSize: NSSize, relativeTo button: NSStatusBarButton) -> NSRect {
+        let inset = Self.shadowInset
         let buttonRect = button.window?.frame ?? .zero
         let screen = button.window?.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        var x = (buttonRect.midX - size.width / 2).rounded()
-        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        let topY = (buttonRect.minY > 0 ? buttonRect.minY : visible.maxY) - 6
-        let maxHeight = max(160, topY - visible.minY - 8)
-        let height = min(size.height, maxHeight)
-        return NSRect(x: x, y: topY - height, width: size.width, height: height)
+        var contentX = (buttonRect.midX - contentSize.width / 2).rounded()
+        contentX = min(max(contentX, visible.minX + 8), visible.maxX - contentSize.width - 8)
+        let topContentY = (buttonRect.minY > 0 ? buttonRect.minY : visible.maxY) - 6
+        let maxContentHeight = max(160, topContentY - visible.minY - 8)
+        let contentHeight = min(contentSize.height, maxContentHeight)
+        return NSRect(
+            x: contentX - inset,
+            y: topContentY - contentHeight - inset,
+            width: contentSize.width + inset * 2,
+            height: contentHeight + inset * 2
+        )
+    }
+
+    private func visibleGlassScreenFrame() -> NSRect? {
+        guard let panel else { return nil }
+        return panel.frame.insetBy(dx: Self.shadowInset, dy: Self.shadowInset)
     }
 
     private func makePanel() -> GlassPanel {
@@ -136,7 +167,9 @@ final class LiquidGlassPanelController: NSObject {
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // Disable WindowServer's rectangular borderless shadow/rim; the rounded glass view
+        // renders its own rounded elevation shadow cleanly inside the transparent outer margin.
+        panel.hasShadow = false
         panel.isMovable = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -147,10 +180,9 @@ final class LiquidGlassPanelController: NSObject {
     }
 
     private func makeGlassBackdrop(wrapping content: NSView) -> NSView {
-        let cornerRadius: CGFloat = 22
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
-            glass.cornerRadius = cornerRadius
+            glass.cornerRadius = Self.cornerRadius
             if #available(macOS 27.0, *) {
                 glass.effectIsInteractive = true
             }
@@ -163,7 +195,7 @@ final class LiquidGlassPanelController: NSObject {
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = cornerRadius
+        effect.layer?.cornerRadius = Self.cornerRadius
         effect.layer?.masksToBounds = true
         effect.addSubview(content)
         return effect
@@ -205,7 +237,7 @@ final class LiquidGlassPanelController: NSObject {
             guard let self else { return }
             let mouse = NSEvent.mouseLocation
             if let iconFrame = self.anchorButton?.window?.frame, iconFrame.contains(mouse) { return }
-            if let panelFrame = self.panel?.frame, panelFrame.contains(mouse) { return }
+            if let glassFrame = self.visibleGlassScreenFrame(), glassFrame.contains(mouse) { return }
             self.close()
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -222,6 +254,26 @@ final class LiquidGlassPanelController: NSObject {
         globalClickMonitor = nil
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         localKeyMonitor = nil
+    }
+}
+
+/// Transparent wrapper that hosts the inset rounded glass view and ignores hits in the outer shadow gutter.
+private final class GlassWrapperView: NSView {
+    private weak var glassView: NSView?
+
+    init(glassView: NSView) {
+        self.glassView = glassView
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        addSubview(glassView)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let glassView, glassView.frame.contains(point) else { return nil }
+        return super.hitTest(point)
     }
 }
 
