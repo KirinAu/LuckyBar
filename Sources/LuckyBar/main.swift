@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private let monitor = SystemMonitor()
     private let switcher = WiFiSwitcher()
     private let meter = ActivityMeterView()
@@ -11,10 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var flashTimer: Timer?
     private var flash: DeviceFlash?
     private var launch: LaunchAnimation?
-    private let popover = NSPopover()
+    private let panel = LiquidGlassPanelController()
     private var island: Island?
     private var statusItem: NSStatusItem!
-    private var clickMonitor: Any?
     private var subscription: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -28,8 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.addSubview(meter)
         }
 
-        popover.behavior = .transient
-        popover.delegate = self
+        panel.onClose = { [weak self] in
+            guard let self else { return }
+            self.monitor.isPanelOpen = false
+            self.switcher.stopHotspotBrowsing()
+        }
 
         island = Island()
 
@@ -127,51 +129,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     /// Opening the app again shows the panel, which helps when the notch hides the icon.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !popover.isShown { statusItem.button?.performClick(nil) }
+        if !panel.isShown { statusItem.button?.performClick(nil) }
         return false
     }
 
     @objc private func togglePanel() {
         guard let button = statusItem.button else { return }
-        if popover.isShown {
-            popover.performClose(nil)
+        if panel.isShown {
+            panel.close()
         } else {
             monitor.isPanelOpen = true
             monitor.refresh()
-            // The panel only exists while it is open; otherwise it would keep redrawing unseen.
-            let host = NSHostingController(rootView: PanelView(monitor: monitor, switcher: switcher))
-            host.sizingOptions = .preferredContentSize
-            popover.contentViewController = host
-            if switcher.isExpanded { switcher.scan() }
-            NSApp.activate(ignoringOtherApps: true)
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-            watchForOutsideClicks()
-        }
-    }
-
-    /// `.transient` alone misses clicks in other apps when macOS doesn't make this app active.
-    private func watchForOutsideClicks() {
-        guard clickMonitor == nil else { return }
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
-            [weak self] _ in
-            guard let self else { return }
-            // A click on our own icon is handled by togglePanel; closing here too would reopen it.
-            if let icon = self.statusItem.button?.window?.frame, icon.contains(NSEvent.mouseLocation) { return }
-            self.popover.close()
+            if switcher.isExpanded {
+                switcher.startHotspotBrowsing()
+                switcher.scan()
+            }
+            panel.show(relativeTo: button, content: PanelView(monitor: monitor, switcher: switcher))
         }
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if popover.isShown { popover.close() }
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-        clickMonitor = nil
-        guard !popover.isShown else { return } // reopened while it was still closing
-        popover.contentViewController = nil
-        monitor.isPanelOpen = false
+        if panel.isShown { panel.close() }
     }
 }
 

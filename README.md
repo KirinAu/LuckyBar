@@ -36,8 +36,8 @@ You can also build it yourself, which avoids that warning.
 
 ## The panel
 
-- **Power:** live wattage flow card under Battery (discharging, adapter direct, charging, or hybrid discharge) read from AppleSMC without root, along with battery temperature and cycle count. Toggle with Customize > Power.
-- **Wi-Fi:** click the row to list nearby networks and switch. macOS asks for Location permission to show network
+- **Power:** live wattage flow card under Battery read from AppleSMC without root (with split two-line branches during charging—one for battery charge, one for system load—and hybrid discharge), along with battery temperature and cycle count. Toggle with Customize > Power.
+- **Wi-Fi & Personal Hotspots:** click the row to list nearby Apple Instant Hotspots (iPhone/iPad with cellular type, signal bars and battery) and Wi-Fi networks, and join in one click. macOS asks for Location permission to show network
   names. Passwords you choose to remember are kept in your login keychain ("LuckyBar Wi-Fi"); otherwise they are
   only passed to macOS.
 - **Volume:** the arrow lists sound outputs to switch between.

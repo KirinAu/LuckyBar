@@ -10,13 +10,16 @@ struct WiFiNetwork: Identifiable, Equatable {
     var hasPassword = false // remembered by this app, so joining needs no typing
     var isOpen: Bool
     var isEnterprise: Bool
+    var isPersonalHotspot = false
     var id: String { ssid }
 }
 
-/// Scans for networks and joins them. CoreWLAN calls block, so they run on a background queue.
+/// Scans for networks and nearby Apple Instant Hotspots, and joins them.
+/// CoreWLAN calls block, so they run on a background queue.
 final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var isExpanded = false
     @Published var networks: [WiFiNetwork] = []
+    @Published var hotspots: [PersonalHotspot] = []
     @Published private(set) var isScanning = false
     @Published private(set) var joining: String?
     @Published var passwordPrompt: String?
@@ -28,6 +31,7 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
     private let log = Logger(subsystem: "local.luckybar", category: "wifi")
     private let queue = DispatchQueue(label: "wifi-switcher", qos: .userInitiated)
     private let location = CLLocationManager()
+    private let hotspotManager = HotspotManager()
     private var found: [String: CWNetwork] = [:] // only touched on `queue`
 
     /// macOS hides network names from apps without Location permission.
@@ -37,6 +41,9 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
         super.init()
         location.delegate = self
         authorization = location.authorizationStatus
+        hotspotManager.onUpdate = { [weak self] list in
+            self?.hotspots = list
+        }
     }
 
     func toggleExpanded() {
@@ -44,7 +51,21 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
         passwordPrompt = nil
         password = ""
         message = nil
-        if isExpanded { scan() }
+        if isExpanded {
+            startHotspotBrowsing()
+            scan()
+        } else {
+            stopHotspotBrowsing()
+        }
+    }
+
+    func startHotspotBrowsing() {
+        guard CWWiFiClient.shared().interface()?.powerOn() == true else { return }
+        hotspotManager.startBrowsing()
+    }
+
+    func stopHotspotBrowsing() {
+        hotspotManager.stopBrowsing()
     }
 
     func requestPermission() { location.requestWhenInUseAuthorization() }
@@ -62,8 +83,13 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
             var failure: String?
             if let interface = CWWiFiClient.shared().interface(), interface.powerOn() {
                 do {
-                    let saved = Set((interface.configuration()?.networkProfiles.array as? [CWNetworkProfile] ?? [])
-                        .compactMap(\.ssid))
+                    let profiles = interface.configuration()?.networkProfiles.array as? [CWNetworkProfile] ?? []
+                    let saved = Set(profiles.compactMap(\.ssid))
+                    let knownHotspots = Set(profiles.compactMap { profile -> String? in
+                        guard let ssid = profile.ssid,
+                              (profile.value(forKey: "isPersonalHotspot") as? Bool) == true else { return nil }
+                        return ssid
+                    })
                     found = [:]
                     for network in try interface.scanForNetworks(withName: nil) {
                         guard let ssid = network.ssid, !ssid.isEmpty, ssid != "<redacted>" else { continue }
@@ -76,7 +102,8 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
                                     hasPassword: PasswordStore.hasPassword(for: ssid),
                                     isOpen: network.supportsSecurity(.none),
                                     isEnterprise: [.wpaEnterprise, .wpaEnterpriseMixed, .wpa2Enterprise, .wpa3Enterprise,
-                                                   .enterprise].contains { network.supportsSecurity($0) })
+                                                   .enterprise].contains { network.supportsSecurity($0) },
+                                    isPersonalHotspot: knownHotspots.contains(ssid))
                     }.sorted { ($0.isSaved ? 1 : 0, $0.rssi) > ($1.isSaved ? 1 : 0, $1.rssi) }
                 } catch {
                     failure = tr("Scan failed: \(error.localizedDescription)", "扫描失败：\(error.localizedDescription)")
@@ -96,10 +123,19 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
             do { try CWWiFiClient.shared().interface()?.setPower(on) } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
                 self.message = failure
-                if !on { self.networks = [] }
+                if !on {
+                    self.networks = []
+                    self.hotspots = []
+                    self.stopHotspotBrowsing()
+                }
                 completion()
                 // The radio needs a moment before it can scan.
-                if on, failure == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.scan() } }
+                if on, failure == nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        if self.isExpanded { self.startHotspotBrowsing() }
+                        self.scan()
+                    }
+                }
             }
         }
     }
@@ -150,6 +186,66 @@ final class WiFiSwitcher: NSObject, ObservableObject, CLLocationManagerDelegate 
                     }
                 }
             }
+        }
+    }
+
+    /// Wakes a nearby iPhone/iPad Instant Hotspot over Continuity and associates with its Wi-Fi AP.
+    func joinHotspot(_ hotspot: PersonalHotspot, onConnected: @escaping () -> Void) {
+        guard joining == nil else { return }
+        joining = hotspot.name
+        message = nil
+        passwordPrompt = nil
+        hotspotManager.enable(hotspot) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                DispatchQueue.main.async {
+                    self.joining = nil
+                    self.message = tr("Could not connect to “\(hotspot.name)”: \(error.localizedDescription)",
+                                      "无法连接到“\(hotspot.name)”：\(error.localizedDescription)")
+                }
+            case .success(let info):
+                self.queue.async {
+                    let failure = self.associateHotspot(ssid: info.ssid, password: info.password)
+                    DispatchQueue.main.async {
+                        self.joining = nil
+                        if let failure {
+                            self.message = tr("Could not join “\(hotspot.name)”: \(failure)",
+                                              "无法加入“\(hotspot.name)”：\(failure)")
+                        } else {
+                            onConnected()
+                            self.scan()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func associateHotspot(ssid: String, password: String) -> String? {
+        guard let interface = CWWiFiClient.shared().interface() else {
+            return tr("No Wi-Fi hardware.", "没有 Wi-Fi 硬件。")
+        }
+        // The iPhone may need a moment after Continuity wakeup before its AP beacon appears.
+        var target: CWNetwork?
+        for attemptIndex in 0..<5 {
+            if let matches = try? interface.scanForNetworks(withName: ssid),
+               let best = matches.max(by: { $0.rssiValue < $1.rssiValue }) {
+                target = best
+                break
+            }
+            if attemptIndex < 4 { Thread.sleep(forTimeInterval: 1.0) }
+        }
+        guard let target else {
+            return tr("Personal Hotspot did not appear in time.", "未能及时搜索到该个人热点。")
+        }
+        do {
+            try interface.associate(to: target, password: password.isEmpty ? nil : password)
+            return nil
+        } catch {
+            let code = (error as NSError).code
+            log.error("Hotspot join failed, code \(code)")
+            return "\(error.localizedDescription) (\(code))"
         }
     }
 

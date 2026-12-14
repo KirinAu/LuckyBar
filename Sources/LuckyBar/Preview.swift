@@ -78,6 +78,9 @@ enum Preview {
         save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
         UserDefaults.standard.set(wasExpanded, forKey: "expandOutputs")
         switcher.isExpanded = true
+        switcher.hotspots = [
+            PersonalHotspot(id: "iphone-1", name: "zxh的iPhone", battery: 20, signal: 3, networkType: "5G", isIPad: false)
+        ]
         switcher.networks = [
             WiFiNetwork(ssid: "Home", rssi: -48, isSaved: true, hasPassword: true, isOpen: false, isEnterprise: false),
             WiFiNetwork(ssid: "Cafe", rssi: -70, isSaved: false, isOpen: true, isEnterprise: false),

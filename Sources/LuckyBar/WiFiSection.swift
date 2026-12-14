@@ -45,20 +45,39 @@ struct WiFiSection: View {
             if switcher.isScanning {
                 ProgressView().controlSize(.small)
             } else if state != .off {
-                Button(action: switcher.scan) { Image(systemName: "arrow.clockwise") }
+                Button {
+                    switcher.startHotspotBrowsing()
+                    switcher.scan()
+                } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.plain).accessibilityLabel(tr("Scan again", "重新扫描"))
             }
         }
         if !switcher.canReadNames, currentSSID == nil { permission }
         if state != .off {
-            if switcher.networks.isEmpty {
+            if !switcher.hotspots.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("Personal Hotspots", "个人热点"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+                    ForEach(switcher.hotspots) { hotspotRow($0) }
+                }
+            }
+            let regularNetworks = filteredRegularNetworks
+            if regularNetworks.isEmpty && switcher.hotspots.isEmpty {
                 Text(switcher.isScanning ? tr("Looking for networks…", "正在查找网络…") : tr("No networks found", "未找到网络"))
                     .font(.caption).foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    VStack(spacing: 0) { ForEach(switcher.networks) { row($0) } }
+            } else if !regularNetworks.isEmpty {
+                if !switcher.hotspots.isEmpty {
+                    Text(tr("Other Networks", "其他网络"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
                 }
-                .frame(height: min(CGFloat(switcher.networks.count) * 28, 196))
+                ScrollView {
+                    VStack(spacing: 0) { ForEach(regularNetworks) { row($0) } }
+                }
+                .frame(height: min(CGFloat(regularNetworks.count) * 28, switcher.hotspots.isEmpty ? 196 : 156))
             }
         }
         if let ssid = switcher.passwordPrompt { passwordField(ssid) }
@@ -84,6 +103,62 @@ struct WiFiSection: View {
         .controlSize(.small)
     }
 
+    private var filteredRegularNetworks: [WiFiNetwork] {
+        let hotspotNames = Set(switcher.hotspots.map(\.name))
+        return switcher.networks.filter { !hotspotNames.contains($0.ssid) }
+    }
+
+    private func hotspotRow(_ hotspot: PersonalHotspot) -> some View {
+        let isCurrent = hotspot.name == currentSSID
+        return Button {
+            guard !isCurrent else { return }
+            switcher.joinHotspot(hotspot, onConnected: refresh)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark").font(.caption.weight(.bold))
+                    .opacity(isCurrent ? 1 : 0)
+                Image(systemName: "personalhotspot")
+                    .font(.caption)
+                    .foregroundStyle(isCurrent ? Color.accentColor : .secondary)
+                Text(hotspot.name).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if switcher.joining == hotspot.name {
+                    ProgressView().controlSize(.small)
+                } else {
+                    HStack(spacing: 4) {
+                        if let net = hotspot.networkType {
+                            Text(net)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        Image(systemName: "cellularbars", variableValue: Double(hotspot.signal) / 4.0)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: hotspotBatterySymbol(hotspot.battery))
+                            .font(.caption)
+                            .foregroundStyle(hotspot.battery <= 20 ? Color.red : .secondary)
+                    }
+                    .help(tr("\(hotspot.name) · Battery \(hotspot.battery)%",
+                             "\(hotspot.name) · 电量 \(hotspot.battery)%"))
+                }
+            }
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(switcher.joining != nil)
+    }
+
+    private func hotspotBatterySymbol(_ level: Int) -> String {
+        switch level {
+        case 88...: return "battery.100"
+        case 63...: return "battery.75"
+        case 38...: return "battery.50"
+        case 13...: return "battery.25"
+        default: return "battery.0"
+        }
+    }
+
     private func row(_ network: WiFiNetwork) -> some View {
         Button {
             guard network.ssid != currentSSID else { return }
@@ -100,7 +175,11 @@ struct WiFiSection: View {
                 } else {
                     if network.hasPassword { Text(tr("Remembered", "已记住")).font(.caption).foregroundStyle(.secondary) }
                     if !network.isOpen { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
-                    Image(systemName: "wifi", variableValue: network.rssi >= -65 ? 1 : network.rssi >= -75 ? 0.6 : 0.3)
+                    if network.isPersonalHotspot {
+                        Image(systemName: "personalhotspot").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Image(systemName: "wifi", variableValue: network.rssi >= -65 ? 1 : network.rssi >= -75 ? 0.6 : 0.3)
+                    }
                 }
             }
             .frame(height: 28)
