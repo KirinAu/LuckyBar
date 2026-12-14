@@ -122,21 +122,32 @@ enum Preview {
     }
 
     private static func saveVolumeDots(to url: URL) {
-        let levels = [0.0, 0.25, 0.37, 0.5, 0.75, 1.0]
+        let samples: [Snapshot] = [
+            Snapshot(battery: Battery(level: 0.68, isCharging: false, isPluggedIn: false),
+                     wifi: .connected(bars: 3, rssi: -50), volume: 0.0),
+            Snapshot(battery: Battery(level: 0.68, isCharging: false, isPluggedIn: false),
+                     wifi: .connected(bars: 3, rssi: -50), volume: 0.37),
+            Snapshot(battery: Battery(level: 1.0, isCharging: false, isPluggedIn: false),
+                     wifi: .connected(bars: 3, rssi: -50), volume: 0.75),
+            Snapshot(battery: Battery(level: 0.75, isCharging: true, isPluggedIn: true),
+                     wifi: .connected(bars: 3, rssi: -50), volume: 0.75),
+            Snapshot(battery: Battery(level: 0.80, isCharging: false, isPluggedIn: true),
+                     wifi: .connected(bars: 3, rssi: -50), volume: 1.0),
+            Snapshot(battery: Battery(level: 0.15, isCharging: false, isPluggedIn: false),
+                     wifi: .connected(bars: 2, rssi: -70), volume: 0.5)
+        ]
         let cell = NSSize(width: 40, height: 40), scale: CGFloat = 4
         let rows = 2
-        guard let context = CGContext(data: nil, width: Int(cell.width * scale) * levels.count,
+        guard let context = CGContext(data: nil, width: Int(cell.width * scale) * samples.count,
                                       height: Int(cell.height * scale) * rows,
                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         context.scaleBy(x: scale, y: scale)
         for (rowIndex, isDark) in [false, true].enumerated() {
             let y = CGFloat(rows - 1 - rowIndex) * cell.height
-            context.setFillColor(CGColor(gray: isDark ? 0.16 : 0.92, alpha: 1))
-            context.fill(CGRect(x: 0, y: y, width: cell.width * CGFloat(levels.count), height: cell.height))
-            for (i, level) in levels.enumerated() {
-                let snap = Snapshot(battery: Battery(level: 0.68, isCharging: false, isPluggedIn: false),
-                                    wifi: .connected(bars: 3, rssi: -50), volume: level)
+            context.setFillColor(CGColor(gray: isDark ? 0.16 : 0.90, alpha: 1))
+            context.fill(CGRect(x: 0, y: y, width: cell.width * CGFloat(samples.count), height: cell.height))
+            for (i, snap) in samples.enumerated() {
                 let icon = NSImageView(image: StatusIcon.image(for: snap))
                 icon.frame = NSRect(origin: .zero, size: cell)
                 let root = NSView(frame: icon.frame)

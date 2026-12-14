@@ -27,7 +27,7 @@ You can also build it yourself, which avoids that warning.
 ## The icon
 
 - **Ring:** battery level. Green on external power, yellow in Low Power Mode, red at 20% or below.
-- **Top of the ring:** a bolt while charging, a plug when connected but not charging, the percentage on battery power.
+- **Top of the ring:** a frosted glass badge floating in front of the continuous battery ring, showing a bolt while charging, a plug when connected but not charging, or the percentage on battery power.
 - **Center:** Wi-Fi signal. When Bluetooth headphones connect, their symbol appears here in blue for about two seconds.
 - **Bottom arc:** volume (4 bold segments in green, yellow, orange and red with proportional solid fill; dimmed when muted).
 - **Bars beside the icon:** CPU (left) and memory (right). The memory bar turns orange or red when macOS reports
