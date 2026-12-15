@@ -36,6 +36,7 @@ struct Snapshot: Equatable {
     var storage = Usage(used: 0, total: 0)
     var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
+    var power: PowerDetails? // read only while the panel is open
 }
 
 /// Polls system state every two seconds; volume changes arrive immediately.
@@ -74,6 +75,7 @@ final class SystemMonitor: ObservableObject {
         next.cpu = cpuLoad.read() ?? next.cpu
         if isPanelOpen || lastStorageRead == nil {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
+            next.power = next.battery == nil ? nil : PowerDetails.read()
             let now = ProcessInfo.processInfo.systemUptime
             if lastStorageRead.map({ now - $0 >= 30 }) ?? true {
                 next.storage = Self.readStorage() ?? next.storage

@@ -72,8 +72,11 @@ enum Preview {
               "reselect current:", AudioVolume().select(monitor.snapshot.currentOutput))
         let wasExpanded = UserDefaults.standard.bool(forKey: "expandOutputs")
         UserDefaults.standard.set(true, forKey: "expandOutputs")
+        let wasPowerExpanded = UserDefaults.standard.bool(forKey: "expandPower")
+        UserDefaults.standard.set(true, forKey: "expandPower")
         save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
         UserDefaults.standard.set(wasExpanded, forKey: "expandOutputs")
+        UserDefaults.standard.set(wasPowerExpanded, forKey: "expandPower")
         switcher.isExpanded = true
         switcher.networks = [
             WiFiNetwork(ssid: "Home", rssi: -48, isSaved: true, hasPassword: true, isOpen: false, isEnterprise: false),

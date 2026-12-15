@@ -14,6 +14,7 @@ struct PanelView: View {
 
     @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
     @AppStorage("expandOutputs") private var expandOutputs = false
+    @AppStorage("expandPower") private var expandPower = false
 
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
@@ -47,10 +48,7 @@ struct PanelView: View {
 
     @ViewBuilder private var statusRows: some View {
         WiFiSection(switcher: switcher, state: s.wifi, currentSSID: s.ssid, refresh: monitor.refresh)
-        if let battery = s.battery {
-            InfoRow(icon: battery.isCharging ? "battery.100.bolt" : battery.isPluggedIn ? "powerplug.fill" : "battery.75",
-                    title: tr("Battery", "电池"), value: percent(battery.level), detail: batteryDetail(battery))
-        }
+        if let battery = s.battery { batterySection(battery) }
         HStack(spacing: 10) {
             Button(action: monitor.toggleMute) {
                 Image(systemName: s.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 20)
@@ -88,6 +86,60 @@ struct PanelView: View {
             .padding(.leading, 30)
         }
     }
+
+    @ViewBuilder private func batterySection(_ battery: Battery) -> some View {
+        Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { expandPower.toggle() } } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: battery.isCharging ? "battery.100.bolt" : battery.isPluggedIn ? "powerplug.fill" : "battery.75")
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(tr("Battery", "电池")).fontWeight(.medium)
+                        Spacer()
+                        Text(percent(battery.level)).monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(expandPower ? 90 : 0))
+                    }
+                    Text(batteryDetail(battery)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(tr("Shows power details", "显示功率详情"))
+        if expandPower, let power = s.power { powerDetails(power).padding(.leading, 30) }
+    }
+
+    /// Plain rows in the panel's caption style: where the power comes from and where it goes.
+    private func powerDetails(_ p: PowerDetails) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let watts = p.systemWatts { detailRow(tr("Mac uses", "电脑用电"), Self.watts(watts)) }
+            if let watts = p.adapterWatts {
+                detailRow(tr("From adapter", "来自电源"), Self.watts(watts)
+                          + (p.adapterRating.map { tr(" of \($0) W", "（\($0) W 适配器）") } ?? ""))
+            }
+            if let watts = p.batteryWatts {
+                detailRow(tr("Battery", "电池"), abs(watts) < 0.1 ? tr("Idle", "未充放电")
+                          : watts > 0 ? tr("Charging at ", "正在充入 ") + Self.watts(watts)
+                          : tr("Supplying ", "正在供电 ") + Self.watts(-watts))
+            }
+            if p.health != nil || p.cycleCount != nil {
+                detailRow(tr("Health", "健康度"), [p.health.map(percent), p.cycleCount.map { tr("\($0) cycles", "循环 \($0) 次") }]
+                    .compactMap { $0 }.joined(separator: " · "))
+            }
+        }
+        .font(.caption)
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).monospacedDigit()
+        }
+    }
+
+    private static func watts(_ value: Double) -> String { String(format: value < 10 ? "%.1f W" : "%.0f W", value) }
 
     private func outputRow(_ output: AudioOutput) -> some View {
         let isCurrent = output.id == s.currentOutput
@@ -160,28 +212,6 @@ private struct UsageRow: View {
                 }
                 .frame(height: 6)
                 if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct InfoRow: View {
-    let icon: String
-    let title: String
-    let value: String
-    let detail: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).frame(width: 20)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(title).fontWeight(.medium)
-                    Spacer()
-                    Text(value).monospacedDigit()
-                }
-                Text(detail).font(.caption).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
