@@ -107,35 +107,7 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack {
-            Menu(tr("Customize", "自定")) {
-                Toggle(tr("Memory", "内存"), isOn: $showMemory)
-                Toggle(tr("Storage", "储存空间"), isOn: $showStorage)
-                Toggle("CPU", isOn: $showCPU)
-                Toggle(tr("Wi-Fi, Battery, Volume", "Wi-Fi、电池、音量"), isOn: $showStatus)
-                Divider()
-                Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
-                    Text(tr("CPU and Memory", "CPU 和内存")).tag(MeterStyle.both)
-                    Text(tr("CPU Only", "仅 CPU")).tag(MeterStyle.cpu)
-                    Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
-                    Text(tr("Off", "关闭")).tag(MeterStyle.off)
-                }
-                Picker(tr("Network Speed", "网速"), selection: $islandPosition) {
-                    Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
-                    Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
-                    Text(tr("Off", "关闭")).tag(IslandPosition.off)
-                }
-                // Named in both languages so it can be found from either.
-                Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
-                    Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
-                    Text(verbatim: "English").tag(AppLanguage.english)
-                    Text(verbatim: "简体中文").tag(AppLanguage.chinese)
-                }
-                Divider()
-                Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
-                    get: { SMAppService.mainApp.status == .enabled }, set: setOpenAtLogin))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            CustomizeMenu()
             Spacer()
             Button(tr("Quit", "退出")) { NSApp.terminate(nil) }.buttonStyle(.plain)
         }
@@ -158,14 +130,6 @@ struct PanelView: View {
         let used = ByteCountFormatter.string(fromByteCount: Int64(u.used), countStyle: style)
         let total = ByteCountFormatter.string(fromByteCount: Int64(u.total), countStyle: style)
         return tr("\(used) of \(total) used", "已用 \(used)，共 \(total)")
-    }
-
-    private func setOpenAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            NSAlert(error: error).runModal()
-        }
     }
 }
 
@@ -221,5 +185,60 @@ private struct InfoRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The Customize menu, with the app version at the bottom.
+private struct CustomizeMenu: View {
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+
+    @AppStorage("showMemory") private var showMemory = true
+    @AppStorage("showStorage") private var showStorage = true
+    @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showStatus") private var showStatus = true
+    @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
+    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
+    @AppStorage(AppLanguage.key) private var language = AppLanguage.system
+
+    var body: some View {
+        Menu(tr("Customize", "自定")) {
+            Toggle(tr("Memory", "内存"), isOn: $showMemory)
+            Toggle(tr("Storage", "储存空间"), isOn: $showStorage)
+            Toggle("CPU", isOn: $showCPU)
+            Toggle(tr("Wi-Fi, Battery, Volume", "Wi-Fi、电池、音量"), isOn: $showStatus)
+            Divider()
+            Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
+                Text(tr("CPU and Memory", "CPU 和内存")).tag(MeterStyle.both)
+                Text(tr("CPU Only", "仅 CPU")).tag(MeterStyle.cpu)
+                Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
+                Text(tr("Off", "关闭")).tag(MeterStyle.off)
+            }
+            Picker(tr("Network Speed", "网速"), selection: $islandPosition) {
+                Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
+                Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
+                Text(tr("Off", "关闭")).tag(IslandPosition.off)
+            }
+            // Named in both languages so it can be found from either.
+            Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
+                Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
+                Text(verbatim: "English").tag(AppLanguage.english)
+                Text(verbatim: "简体中文").tag(AppLanguage.chinese)
+            }
+            Divider()
+            Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
+                get: { SMAppService.mainApp.status == .enabled }, set: setOpenAtLogin))
+            Divider()
+            Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    private func setOpenAtLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 }

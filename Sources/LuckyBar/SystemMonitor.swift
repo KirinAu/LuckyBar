@@ -57,7 +57,9 @@ final class SystemMonitor: ObservableObject {
         refresh()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = 0.4
-        RunLoop.main.add(timer, forMode: .common)
+        // Default mode only: the timer pauses while a menu is open. Each refresh redraws the panel,
+        // and SwiftUI then replaces the Customize submenus, closing the one under the pointer.
+        RunLoop.main.add(timer, forMode: .default)
         self.timer = timer
     }
 
