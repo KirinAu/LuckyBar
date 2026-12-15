@@ -19,12 +19,20 @@ final class Island {
 
     init() {
         UserDefaults.standard.register(defaults: [Self.positionKey: IslandPosition.sides.rawValue])
-        for name in [UserDefaults.didChangeNotification, NSApplication.didChangeScreenParametersNotification] {
+        for name in [UserDefaults.didChangeNotification, NSApplication.didChangeScreenParametersNotification,
+                     NSApplication.didBecomeActiveNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
                 [weak self] _ in
                 // Never update right here: AppKit itself changes defaults in the middle of laying out text,
                 // and starting another layout inside that one crashes.
                 DispatchQueue.main.async { self?.update() }
+            })
+        }
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
+                [weak self] notification in
+                guard let self, let panel = self.panel, notification.object as? NSWindow === panel else { return }
+                DispatchQueue.main.async { self.restorePanelFrame() }
             })
         }
         // Entering or leaving full screen switches Spaces. Check again once the animation has ended.
@@ -67,14 +75,28 @@ final class Island {
         let notch = Self.barHeight(of: screen)
         if notch == 0 { position = .below } // there are no sides without a notch
         let frame = Self.frame(on: screen, position: position)
-        if panel != nil, shownFrame == frame, shownPosition == position { return }
+        if panel != nil, shownFrame == frame, shownPosition == position {
+            restorePanelFrame()
+            return
+        }
         shownPosition = position
         shownFrame = frame
         let panel = self.panel ?? Self.makePanel()
-        panel.contentView = NSHostingView(rootView: IslandView(speed: speed, position: position, notchHeight: notch))
+        let host = NSHostingView(rootView: IslandView(speed: speed, position: position, notchHeight: notch))
+        host.sizingOptions = []
+        panel.contentView = host
+        self.panel = panel
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
-        self.panel = panel
+    }
+
+    private func restorePanelFrame() {
+        guard let panel, let shownFrame, panel.isVisible else { return }
+        let actual = panel.frame
+        // Ignore AppKit's point rounding, but correct a window moved during activation or layout.
+        let difference = max(abs(actual.minX - shownFrame.minX), abs(actual.minY - shownFrame.minY),
+                             abs(actual.width - shownFrame.width), abs(actual.height - shownFrame.height))
+        if difference > 1 { panel.setFrame(shownFrame, display: true) }
     }
 
     /// The display with a notch, otherwise the main one.
