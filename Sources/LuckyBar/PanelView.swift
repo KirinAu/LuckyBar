@@ -8,11 +8,12 @@ struct PanelView: View {
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
     @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showGPU") private var showGPU = true
     @AppStorage("showStatus") private var showStatus = true
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
-    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
+    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.all
     @AppStorage("expandOutputs") private var expandOutputs = false
     @AppStorage("expandPower") private var expandPower = false
 
@@ -33,8 +34,11 @@ struct PanelView: View {
             if showCPU {
                 UsageRow(icon: "cpu", title: "CPU", fraction: s.cpu, detail: nil)
             }
+            if showGPU {
+                UsageRow(icon: "display", title: "GPU", fraction: s.gpu, detail: nil)
+            }
             if showStatus {
-                if showMemory || showStorage || showCPU { Divider() }
+                if showMemory || showStorage || showCPU || showGPU { Divider() }
                 statusRows
             }
             Divider()
@@ -190,10 +194,10 @@ private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()
 private struct UsageRow: View {
     let icon: String
     let title: String
-    let fraction: Double
+    let fraction: Double?
     let detail: String?
 
-    private var color: Color { fraction >= 0.9 ? .red : fraction >= 0.75 ? .orange : .accentColor }
+    private func color(for fraction: Double) -> Color { fraction >= 0.9 ? .red : fraction >= 0.75 ? .orange : .accentColor }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -202,12 +206,14 @@ private struct UsageRow: View {
                 HStack {
                     Text(title).fontWeight(.medium)
                     Spacer()
-                    Text(percent(fraction)).monospacedDigit()
+                    Text(fraction.map(percent) ?? tr("Unavailable", "不可用")).monospacedDigit()
                 }
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.quaternary)
-                        Capsule().fill(color).frame(width: max(6, g.size.width * fraction))
+                        if let fraction {
+                            Capsule().fill(color(for: fraction)).frame(width: max(6, g.size.width * fraction))
+                        }
                     }
                 }
                 .frame(height: 6)
@@ -225,9 +231,10 @@ private struct CustomizeMenu: View {
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
     @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showGPU") private var showGPU = true
     @AppStorage("showStatus") private var showStatus = true
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
-    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
+    @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.all
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -235,12 +242,17 @@ private struct CustomizeMenu: View {
             Toggle(tr("Memory", "内存"), isOn: $showMemory)
             Toggle(tr("Storage", "储存空间"), isOn: $showStorage)
             Toggle("CPU", isOn: $showCPU)
+            Toggle("GPU", isOn: $showGPU)
             Toggle(tr("Wi-Fi, Battery, Volume", "Wi-Fi、电池、音量"), isOn: $showStatus)
             Divider()
             Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
+                Text(tr("CPU, Memory and GPU", "CPU、内存和 GPU")).tag(MeterStyle.all)
                 Text(tr("CPU and Memory", "CPU 和内存")).tag(MeterStyle.both)
+                Text(tr("CPU and GPU", "CPU 和 GPU")).tag(MeterStyle.cpuGPU)
+                Text(tr("Memory and GPU", "内存和 GPU")).tag(MeterStyle.memoryGPU)
                 Text(tr("CPU Only", "仅 CPU")).tag(MeterStyle.cpu)
                 Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
+                Text(tr("GPU Only", "仅 GPU")).tag(MeterStyle.gpu)
                 Text(tr("Off", "关闭")).tag(MeterStyle.off)
             }
             Picker(tr("Network Speed", "网速"), selection: $islandPosition) {

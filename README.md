@@ -5,7 +5,7 @@
 **English** | [简体中文](README.zh-CN.md)
 
 One menu bar icon for battery (ring), Wi-Fi (center) and volume (four dots).
-Click it for memory, storage, CPU, Wi-Fi, battery and volume.
+Click it for memory, storage, CPU, GPU, Wi-Fi, battery and volume.
 
 ## Install
 
@@ -30,8 +30,8 @@ You can also build it yourself, which avoids that warning.
 - **Top of the ring:** a bolt while charging, a plug when connected but not charging, the percentage on battery power.
 - **Center:** Wi-Fi signal. When Bluetooth headphones connect, their symbol appears here in blue for about two seconds.
 - **Dots:** volume.
-- **Bars beside the icon:** CPU (left) and memory (right). The memory bar turns orange or red when macOS reports
-  memory pressure. Change them with Customize > Activity Bars.
+- **Bars beside the icon:** CPU, memory and GPU (left to right). The memory bar turns orange or red when macOS reports
+  memory pressure. Choose any combination of bars with Customize > Activity Bars.
 
 ## The panel
 
