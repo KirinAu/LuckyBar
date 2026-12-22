@@ -88,8 +88,10 @@ enum Preview {
 
     /// Renders the bars' real layers, as the menu bar shows them, at 4x.
     private static func saveMeters(to url: URL) {
-        let loads: [(cpu: Double, memory: Double, pressure: Int)] = [(0.08, 0.5, 1), (0.45, 0.79, 1), (0.82, 0.88, 2), (0.97, 0.96, 4)]
-        let cell = NSSize(width: 56, height: 33), scale: CGFloat = 4
+        let loads: [(cpu: Double, memory: Double, gpu: Double?, pressure: Int)] = [
+            (0.08, 0.5, 0.2, 1), (0.45, 0.79, 0.95, 1), (0.82, 0.88, 0.81, 2), (0.97, 0.96, nil, 4)
+        ]
+        let cell = NSSize(width: 63, height: 33), scale: CGFloat = 4
         guard let context = CGContext(data: nil, width: Int(cell.width * scale) * loads.count, height: Int(cell.height * scale),
                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
@@ -99,7 +101,7 @@ enum Preview {
         for load in loads {
             let snapshot = Snapshot(battery: Battery(level: 0.76, isCharging: false, isPluggedIn: false),
                                     wifi: .connected(bars: 3, rssi: -50), volume: 0.75)
-            let reserved = ActivityMeterView.width(for: .both)
+            let reserved = ActivityMeterView.width(for: .all)
             let icon = NSImageView(image: StatusIcon.image(for: snapshot, reservedWidth: reserved))
             icon.frame = NSRect(origin: .zero, size: cell)
             let meter = ActivityMeterView(frame: icon.frame)
@@ -110,7 +112,7 @@ enum Preview {
             root.addSubview(meter)
             let window = NSWindow(contentRect: root.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = root
-            meter.show(.both, cpu: load.cpu, memory: load.memory, pressure: load.pressure)
+            meter.show(.all, cpu: load.cpu, memory: load.memory, gpu: load.gpu, pressure: load.pressure)
             root.layoutSubtreeIfNeeded()
             root.displayIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))

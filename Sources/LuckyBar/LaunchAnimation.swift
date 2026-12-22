@@ -4,7 +4,7 @@ import Foundation
 /// springs go slightly past 1 before they settle.
 struct LaunchAnimation {
     static let duration = 1.4
-    static let cpuBarStart = 0.75, memoryBarStart = 0.87
+    static let cpuBarStart = 0.75, memoryBarStart = 0.87, gpuBarStart = 0.99
 
     let time: Double
 

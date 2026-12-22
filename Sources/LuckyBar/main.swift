@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.launch = t < LaunchAnimation.duration ? LaunchAnimation(time: max(t, 0)) : nil
             if t >= LaunchAnimation.cpuBarStart { self.meter.revealCPU() }
             if t >= LaunchAnimation.memoryBarStart { self.meter.revealMemory() }
+            if t >= LaunchAnimation.gpuBarStart { self.meter.revealGPU() }
             self.drawIcon(self.monitor.snapshot)
             if self.launch == nil { timer.invalidate() }
         }
@@ -74,7 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func describeIcon(_ snapshot: Snapshot) {
         let cpu = Int((snapshot.cpu * 100).rounded()), memory = Int((snapshot.memory.fraction * 100).rounded())
-        statusItem.button?.toolTip = tr("CPU \(cpu)% · Memory \(memory)%", "CPU \(cpu)% · 内存 \(memory)%")
+        let gpu = snapshot.gpu.map { "\(Int(($0 * 100).rounded()))%" } ?? tr("Unavailable", "不可用")
+        statusItem.button?.toolTip = tr("CPU \(cpu)% · Memory \(memory)% · GPU \(gpu)",
+                                        "CPU \(cpu)% · 内存 \(memory)% · GPU \(gpu)")
         statusItem.button?.setAccessibilityLabel(tr("Battery, Wi-Fi and volume", "电池、Wi-Fi 和音量"))
     }
 

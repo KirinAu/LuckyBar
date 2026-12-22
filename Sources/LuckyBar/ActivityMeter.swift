@@ -1,17 +1,18 @@
 import AppKit
 
 enum MeterStyle: String {
-    case both, cpu, memory, off
+    case all, both, cpuGPU, memoryGPU, cpu, memory, gpu, off
 
     static let key = "meterStyle"
     static var current: MeterStyle {
-        MeterStyle(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .both
+        MeterStyle(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .all
     }
-    var showsCPU: Bool { self == .both || self == .cpu }
-    var showsMemory: Bool { self == .both || self == .memory }
+    var showsCPU: Bool { self == .all || self == .both || self == .cpuGPU || self == .cpu }
+    var showsMemory: Bool { self == .all || self == .both || self == .memoryGPU || self == .memory }
+    var showsGPU: Bool { self == .all || self == .cpuGPU || self == .memoryGPU || self == .gpu }
 }
 
-/// The CPU and memory bars beside the round icon, rising and falling with the live load.
+/// The CPU, memory and GPU bars beside the round icon, rising and falling with the live load.
 /// Levels are read twice a second; Core Animation fills in the motion at the display's frame rate.
 final class ActivityMeterView: NSView {
     private static let barSize = CGSize(width: 4, height: 17)
@@ -20,29 +21,31 @@ final class ActivityMeterView: NSView {
 
     /// Space to leave free to the right of the round icon.
     static func width(for style: MeterStyle) -> CGFloat {
-        switch style {
-        case .off: return 0
-        case .cpu, .memory: return leading + barSize.width
-        case .both: return leading + 2 * barSize.width + gap
-        }
+        let count = CGFloat([style.showsCPU, style.showsMemory, style.showsGPU].filter { $0 }.count)
+        guard count > 0 else { return 0 }
+        return leading + count * barSize.width + (count - 1) * gap
     }
 
     private let cpuBar = BarLayer()
     private let memoryBar = BarLayer()
+    private let gpuBar = BarLayer()
     private let cpuLoad = CPULoad()
     private var timer: Timer?
     private var cpu = 0.0
     private var memory = 0.0
+    private var gpu: Double?
     private var memoryPressure = 1
     private var style = MeterStyle.off
     private var isCPURevealed = true
     private var isMemoryRevealed = true
+    private var isGPURevealed = true
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.addSublayer(cpuBar)
         layer?.addSublayer(memoryBar)
+        layer?.addSublayer(gpuBar)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -51,9 +54,10 @@ final class ActivityMeterView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// Shows fixed values; used for previews.
-    func show(_ style: MeterStyle, cpu: Double, memory: Double, pressure: Int) {
+    func show(_ style: MeterStyle, cpu: Double, memory: Double, gpu: Double?, pressure: Int) {
         self.cpu = cpu
         self.memory = memory
+        self.gpu = gpu
         memoryPressure = pressure
         setStyle(style)
         refresh()
@@ -69,6 +73,7 @@ final class ActivityMeterView: NSView {
     func hideBars() {
         isCPURevealed = false
         isMemoryRevealed = false
+        isGPURevealed = false
         refresh()
     }
 
@@ -81,6 +86,12 @@ final class ActivityMeterView: NSView {
     func revealMemory() {
         guard !isMemoryRevealed else { return }
         isMemoryRevealed = true
+        refresh()
+    }
+
+    func revealGPU() {
+        guard !isGPURevealed else { return }
+        isGPURevealed = true
         refresh()
     }
 
@@ -98,6 +109,7 @@ final class ActivityMeterView: NSView {
         cpu = cpuLoad.read() ?? cpu
         memory = SystemMonitor.readMemory()?.fraction ?? memory
         memoryPressure = SystemMonitor.readMemoryPressure()
+        gpu = style.showsGPU ? SystemMonitor.readGPU() : nil
         refresh()
     }
 
@@ -111,7 +123,8 @@ final class ActivityMeterView: NSView {
         CATransaction.setDisableActions(true)
         cpuBar.isHidden = !style.showsCPU
         memoryBar.isHidden = !style.showsMemory
-        for bar in [cpuBar, memoryBar] where !bar.isHidden {
+        gpuBar.isHidden = !style.showsGPU
+        for bar in [cpuBar, memoryBar, gpuBar] where !bar.isHidden {
             bar.frame = CGRect(origin: CGPoint(x: x, y: y), size: Self.barSize)
             x += Self.barSize.width + Self.gap
         }
@@ -126,18 +139,21 @@ final class ActivityMeterView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        for bar in [cpuBar, memoryBar] { bar.contentsScale = window?.backingScaleFactor ?? 2 }
+        for bar in [cpuBar, memoryBar, gpuBar] { bar.contentsScale = window?.backingScaleFactor ?? 2 }
     }
 
     private func refresh() {
         let cpuTint: NSColor? = cpu >= 0.9 ? .systemRed : cpu >= 0.75 ? .systemOrange : nil
         let memoryTint: NSColor? = memoryPressure >= 4 ? .systemRed
             : memoryPressure >= 2 ? .systemOrange : nil
+        let gpuTint: NSColor = gpu.map { $0 >= 0.9 ? .systemRed : $0 >= 0.75 ? .systemOrange : .labelColor } ?? .clear
         effectiveAppearance.performAsCurrentDrawingAppearance {
             cpuBar.opacity = isCPURevealed ? 1 : 0
             memoryBar.opacity = isMemoryRevealed ? 1 : 0
+            gpuBar.opacity = isGPURevealed ? 1 : 0
             cpuBar.show(isCPURevealed ? cpu : 0, color: cpuTint ?? .labelColor, track: .labelColor)
             memoryBar.show(isMemoryRevealed ? memory : 0, color: memoryTint ?? .labelColor, track: .labelColor)
+            gpuBar.show(isGPURevealed ? gpu ?? 0 : 0, color: gpuTint, track: .labelColor)
         }
     }
 }

@@ -1,6 +1,7 @@
 import Combine
 import CoreWLAN
 import Foundation
+import IOKit
 import IOKit.ps
 
 struct Battery: Equatable {
@@ -36,6 +37,7 @@ struct Snapshot: Equatable {
     var storage = Usage(used: 0, total: 0)
     var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
+    var gpu: Double?
     var power: PowerDetails? // read only while the panel is open
 }
 
@@ -73,6 +75,7 @@ final class SystemMonitor: ObservableObject {
         next.memory = Self.readMemory() ?? next.memory
         next.memoryPressure = Self.readMemoryPressure()
         next.cpu = cpuLoad.read() ?? next.cpu
+        next.gpu = Self.readGPU()
         if isPanelOpen || lastStorageRead == nil {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
             next.power = next.battery == nil ? nil : PowerDetails.read()
@@ -158,6 +161,27 @@ final class SystemMonitor: ObservableObject {
         var level: Int32 = 1
         var size = MemoryLayout<Int32>.size
         return sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 ? Int(level) : 1
+    }
+
+    /// Device utilization as reported by the graphics driver, without elevated privileges.
+    /// If multiple GPUs report utilization, use the busiest one.
+    static func readGPU() -> Double? {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iterator)
+                == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(iterator) }
+
+        var busiest: Double?
+        while case let service = IOIteratorNext(iterator), service != IO_OBJECT_NULL {
+            defer { IOObjectRelease(service) }
+            guard let statistics = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString,
+                                                                   kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+                  let utilization = statistics["Device Utilization %"] as? NSNumber else { continue }
+            let percentage = utilization.doubleValue
+            guard (0...100).contains(percentage) else { continue }
+            busiest = max(busiest ?? 0, percentage / 100)
+        }
+        return busiest
     }
 
     /// Counts purgeable space as available, like Finder does.
